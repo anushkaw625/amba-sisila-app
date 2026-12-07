@@ -1,313 +1,176 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="si">
-
 <head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#123b2a" />
+  <title>අඹ සිසිල | Management System</title>
 
-  <meta charset="utf-8">
+  <link rel="stylesheet" href="style.css" />
 
-  <meta
-    name="viewport"
-    content="width=device-width,initial-scale=1"
-  >
-
-  <title>අඹ සිසිල Management</title>
-
-  <link
-    rel="stylesheet"
-    href="style.css"
-  >
-
-  <!-- Supabase -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
 </head>
-
 
 <body>
 
+  <!-- LOGIN SCREEN -->
+  <div id="loginScreen" class="login-screen">
+    <div class="login-card">
 
-  <!-- ======================================================
-       LOGIN SCREEN
-       ====================================================== -->
+      <div class="login-logo">🥭</div>
 
-  <div
-    id="loginScreen"
-    class="login-screen"
-  >
+      <h1>අඹ සිසිල</h1>
+      <p class="login-subtitle">Management System</p>
 
-    <div class="login-box">
+      <form id="loginForm">
 
+        <div class="form-group">
+          <label for="loginUsername">Username</label>
+          <input
+            type="text"
+            id="loginUsername"
+            placeholder="Enter username"
+            autocomplete="username"
+            required
+          />
+        </div>
 
-      <div class="brand login-brand">
+        <div class="form-group">
+          <label for="loginPassword">Password</label>
+          <input
+            type="password"
+            id="loginPassword"
+            placeholder="Enter password"
+            autocomplete="current-password"
+            required
+          />
+        </div>
 
-        🥭
+        <button type="submit" id="loginButton">
+          Login
+        </button>
 
-        <h1>අඹ සිසිල</h1>
+        <p id="loginMessage" class="login-message"></p>
 
-        <small>
-          Management System
-        </small>
+      </form>
 
+      <div class="login-footer">
+        © 2026 අඹ සිසිල
       </div>
-
-
-      <div class="field">
-
-        <label>
-          Username
-        </label>
-
-        <input
-          id="loginUsername"
-          type="text"
-          autocomplete="username"
-          placeholder="Username"
-        >
-
-      </div>
-
-
-      <div class="field">
-
-        <label>
-          Password
-        </label>
-
-        <input
-          id="loginPassword"
-          type="password"
-          autocomplete="current-password"
-          placeholder="Password"
-        >
-
-      </div>
-
-
-      <button
-class="btn login-btn"
-onclick="alert('Button works!'); alert('loginUser type: ' + typeof loginUser); loginUser();"
-
-«»
-
-LOGIN
-</button>
-
-
-      <button
-        class="forgot-btn"
-        onclick="forgotPassword()"
-      >
-        Forgot Password?
-      </button>
-
-
-      <div
-        id="loginMessage"
-        class="login-message"
-      ></div>
-
 
     </div>
-
   </div>
 
 
+  <!-- MAIN APPLICATION -->
+  <div id="appScreen" class="app-screen hidden">
 
-  <!-- ======================================================
-       MAIN APPLICATION
-       ====================================================== -->
+    <!-- SIDEBAR -->
+    <aside id="sidebar" class="sidebar">
 
-  <div
-    id="mainApp"
-    class="app-hidden"
-  >
-
-
-    <!-- ====================================================
-         SIDEBAR
-         ==================================================== -->
-
-    <aside>
-
-
-      <div class="brand">
-
-        🥭
-
-        <b>
-          අඹ සිසිල
-        </b>
-
-        <small>
-          Management System
-        </small>
-
+      <div class="sidebar-brand">
+        <span>🥭</span>
+        <div>
+          <h2>අඹ සිසිල</h2>
+          <small>Management</small>
+        </div>
       </div>
 
+      <nav class="sidebar-menu">
 
-      <nav>
-
-
-        <button
-          onclick="show('dashboard')"
-        >
-          📊 Dashboard
+        <button id="dashboardMenu" data-page="dashboard">
+          🧾 Dashboard
         </button>
 
-
-        <button
-          onclick="show('pos')"
-        >
-          🧾 POS / Sales
+        <button id="posMenu" data-page="pos">
+          🛒 POS
         </button>
 
-
-        <button
-          onclick="show('products')"
-        >
-          🍲 Products
+        <button id="salesMenu" data-page="sales">
+          🍲 Sales
         </button>
 
-
-        <button
-          onclick="show('stock')"
-        >
-          📦 Stock
+        <button id="productsMenu" data-page="products">
+          📦 Products
         </button>
 
+        <button id="categoriesMenu" data-page="categories">
+          🗂️ Categories
+        </button>
 
-        <button
-          onclick="show('expenses')"
-        >
+        <button id="expensesMenu" data-page="expenses">
           💰 Expenses
         </button>
 
-
-        <button
-          onclick="show('reports')"
-        >
-          📈 Reports
+        <button id="reportsMenu" data-page="reports">
+          📊 Reports
         </button>
 
-
-        <button
-          id="employeesMenu"
-          onclick="show('employees')"
-        >
+        <button id="employeesMenu" data-page="employees">
           👥 Employees
         </button>
 
+        <button id="auditMenu" data-page="audit">
+          📋 Audit Logs
+        </button>
 
-        <button
-          onclick="show('settings')"
-        >
+        <button id="settingsMenu" data-page="settings">
           ⚙️ Settings
         </button>
 
+      </nav>
 
-        <button
-          onclick="logoutUser()"
-        >
+      <div class="sidebar-bottom">
+        <button id="logoutButton" type="button">
           🚪 Logout
         </button>
-
-
-      </nav>
+      </div>
 
     </aside>
 
 
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
 
-    <!-- ====================================================
-         MAIN CONTENT
-         ==================================================== -->
+      <header class="topbar">
 
-    <main>
-
-
-      <header>
-
-
-        <button
-          class="hamb"
-          onclick="document.querySelector('aside').classList.toggle('open')"
-        >
+        <button id="sidebarToggle" type="button" aria-label="Toggle menu">
           ☰
         </button>
 
-
-        <div>
-
-          <h1 id="title">
-            Dashboard
-          </h1>
-
-          <small id="date"></small>
-
+        <div class="topbar-title">
+          <h2 id="pageTitle">Dashboard</h2>
+          <p id="currentUser">Welcome</p>
         </div>
 
-
-        <div class="user-area">
-
-
-          <span id="currentUser"></span>
-
-
-          <select
-            id="lang"
-            onchange="setLang(this.value)"
-          >
-
-            <option value="si">
-              සිංහල
-            </option>
-
-            <option value="en">
-              English
-            </option>
-
-          </select>
-
-
+        <div class="topbar-actions">
+          <span id="userRole" class="role-badge"></span>
         </div>
-
 
       </header>
 
 
+      <!-- PAGE CONTENT -->
+      <section id="pageContent" class="page-content">
 
-      <!-- ==================================================
-           APP CONTENT
-           ================================================== -->
+        <div class="loading-message">
+          Loading application...
+        </div>
 
-      <section id="app"></section>
-
+      </section>
 
     </main>
-
 
   </div>
 
 
+  <!-- RECEIPT PRINT AREA -->
+  <div id="printArea" class="print-area"></div>
 
-  <!-- ======================================================
-       APPLICATION JAVASCRIPT
-       ====================================================== -->
 
-  <<script>
-  alert("HTML JavaScript is working!");
-
-  var testScript = document.createElement("script");
-  testScript.src = "./app.js?v=12345";
-  testScript.onload = function () {
-    alert("app.js loaded successfully!");
-  };
-  testScript.onerror = function () {
-    alert("app.js failed to load!");
-  };
-  document.body.appendChild(testScript);
-</script>
+  <!-- APPLICATION SCRIPT -->
+  <script src="app.js"></script>
 
 </body>
-
 </html>
