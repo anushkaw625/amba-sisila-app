@@ -2441,6 +2441,7 @@ document.addEventListener("click", async event => {
   }
 });
 
+
 /* ================= INPUT HANDLERS ================= */
 
 document.addEventListener("input", event => {
@@ -2467,10 +2468,49 @@ document.addEventListener("change", event => {
 
 /* ================= SIDEBAR / LOGOUT ================= */
 
-$("sidebarToggle")?.addEventListener("click", () => {
-  $("sidebar")?.classList.toggle("open");
+const sidebar = $("sidebar");
+const sidebarToggle = $("sidebarToggle");
+
+// Close mobile sidebar
+function closeMobileSidebar() {
+  if (window.innerWidth <= 768) {
+    sidebar?.classList.remove("open");
+  }
+}
+
+// Open / Close sidebar button
+sidebarToggle?.addEventListener("click", () => {
+  sidebar?.classList.toggle("open");
 });
 
+// Close sidebar after selecting a menu item
+sidebar?.querySelectorAll("button").forEach(button => {
+  button.addEventListener("click", () => {
+    closeMobileSidebar();
+  });
+});
+
+// Close sidebar when clicking outside
+document.addEventListener("click", event => {
+  if (window.innerWidth > 768) return;
+
+  if (
+    sidebar?.classList.contains("open") &&
+    !sidebar.contains(event.target) &&
+    !sidebarToggle?.contains(event.target)
+  ) {
+    closeMobileSidebar();
+  }
+});
+
+// Close mobile sidebar when switching to desktop
+window.addEventListener("resize", () => {
+  if (window.innerWidth > 768) {
+    sidebar?.classList.remove("open");
+  }
+});
+
+// Logout
 $("logoutButton")?.addEventListener("click", logoutUser);
 
 /* ================= AUTH STATE LISTENER ================= */
