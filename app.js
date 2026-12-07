@@ -2,13 +2,11 @@
 /* =====================================================
    AMBA SISILA MANAGEMENT SYSTEM
    Supabase + Authentication + POS
-   Version 1.0
+   Employee Account Approval + Permissions
+   Version 1.1
 ===================================================== */
 
 /* ================= SUPABASE CONFIG ================= */
-
-// Paste your Supabase Publishable Key below.
-// Never put a Supabase Secret or Service Role Key here.
 
 const SUPABASE_URL = "https://wazmcrsdzehterjkyeqt.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_pxnXrMQ7wDKH5bvizimAKw_ELu-HO-t";
@@ -56,7 +54,19 @@ const escapeHTML = (value) =>
     "'": "&#39;"
   })[char]);
 
-const isOwner = () => currentProfile?.role === "owner";
+const isOwner = () =>
+  currentProfile?.role === "owner" &&
+  currentProfile?.active === true &&
+  currentProfile?.approval_status === "approved";
+
+const canCreateEmployees = () =>
+  isOwner() ||
+  (
+    currentProfile?.role === "employee" &&
+    currentProfile?.active === true &&
+    currentProfile?.approval_status === "approved" &&
+    currentProfile?.can_create_employees === true
+  );
 
 const text = (si, en) =>
   currentLanguage === "si" ? si : en;
@@ -92,7 +102,8 @@ async function loginUser(event) {
   const button = $("loginButton");
 
   if (!username || !password) {
-    if (message) message.textContent = "Username සහ Password ඇතුළත් කරන්න.";
+    if (message) message.textContent =
+      "Username සහ Password ඇතුළත් කරන්න.";
     return;
   }
 
@@ -112,7 +123,9 @@ async function loginUser(event) {
     if (emailError) throw emailError;
 
     if (!email) {
-      throw new Error("Username එක හමු වුණේ නැහැ.");
+      throw new Error(
+        "Username එක හමු වුණේ නැහැ. නැතිනම් Account එක තවම Owner අනුමත කර නැහැ."
+      );
     }
 
     const { data, error } = await db.auth.signInWithPassword({
@@ -126,25 +139,37 @@ async function loginUser(event) {
 
     await loadUserProfile();
 
-    if (!currentProfile || !currentProfile.active) {
+    if (
+      !currentProfile ||
+      currentProfile.active !== true ||
+      currentProfile.approval_status !== "approved"
+    ) {
       await db.auth.signOut();
       currentUser = null;
       currentProfile = null;
-      throw new Error("මෙම Account එක අක්‍රිය කර ඇත.");
+
+      throw new Error(
+        "මෙම Account එක තවම අනුමත කර නැත හෝ අක්‍රිය කර ඇත."
+      );
     }
 
     if (!["owner", "employee"].includes(currentProfile.role)) {
       await db.auth.signOut();
       currentUser = null;
       currentProfile = null;
+
       throw new Error("මෙම Account එකට අවසර නැත.");
     }
 
     await openApplication();
 
   } catch (error) {
-    if (message) message.textContent = error.message || "Login failed.";
+    if (message) {
+      message.textContent = error.message || "Login failed.";
+    }
+
     console.error("Login error:", error);
+
   } finally {
     if (button) {
       button.disabled = false;
@@ -156,7 +181,16 @@ async function loginUser(event) {
 async function loadUserProfile() {
   const { data, error } = await db
     .from("profiles")
-    .select("id, username, full_name, role, language, active")
+    .select(`
+      id,
+      username,
+      full_name,
+      role,
+      language,
+      active,
+      approval_status,
+      can_create_employees
+    `)
     .eq("id", currentUser.id)
     .single();
 
@@ -164,21 +198,26 @@ async function loadUserProfile() {
 
   currentProfile = data;
   currentLanguage = data.language || currentLanguage;
+
   localStorage.setItem("amba_language", currentLanguage);
 }
 
 async function checkExistingSession() {
   try {
     const { data, error } = await db.auth.getSession();
-    if (error) throw error;
 
+    if (error) throw error;
     if (!data.session) return;
 
     currentUser = data.session.user;
 
     await loadUserProfile();
 
-    if (!currentProfile.active) {
+    if (
+      !currentProfile ||
+      currentProfile.active !== true ||
+      currentProfile.approval_status !== "approved"
+    ) {
       await logoutUser();
       return;
     }
@@ -187,7 +226,12 @@ async function checkExistingSession() {
 
   } catch (error) {
     console.error("Session check:", error);
+
     await db.auth.signOut();
+
+    currentUser = null;
+    currentProfile = null;
+
     showLogin();
   }
 }
@@ -211,21 +255,37 @@ function showLogin() {
   $("loginScreen")?.classList.remove("hidden");
   $("appScreen")?.classList.add("hidden");
 
-  if ($("loginPassword")) $("loginPassword").value = "";
+  if ($("loginPassword")) {
+    $("loginPassword").value = "";
+  }
 }
 
 /* ================= APPLICATION START ================= */
 
 async function openApplication() {
+  if (
+    !currentProfile ||
+    currentProfile.active !== true ||
+    currentProfile.approval_status !== "approved"
+  ) {
+    await logoutUser();
+    return;
+  }
+
   $("loginScreen")?.classList.add("hidden");
   $("appScreen")?.classList.remove("hidden");
 
-  const name = currentProfile.full_name ||
-    currentProfile.username || "User";
+  const name =
+    currentProfile.full_name ||
+    currentProfile.username ||
+    "User";
 
   $("currentUser").textContent = name;
+
   $("userRole").textContent =
-    currentProfile.role === "owner" ? "OWNER" : "EMPLOYEE";
+    currentProfile.role === "owner"
+      ? "OWNER"
+      : "EMPLOYEE";
 
   applyRolePermissions();
 
@@ -241,13 +301,13 @@ function applyRolePermissions() {
     "categoriesMenu",
     "expensesMenu",
     "reportsMenu",
-    "employeesMenu",
     "auditMenu",
     "settingsMenu"
   ];
 
   ownerMenus.forEach(id => {
     const element = $(id);
+
     if (element) {
       element.classList.toggle("hidden", !isOwner());
     }
@@ -256,6 +316,12 @@ function applyRolePermissions() {
   // POS and Sales are available to both roles.
   $("posMenu")?.classList.remove("hidden");
   $("salesMenu")?.classList.remove("hidden");
+
+  // Owner and authorized employees can access Employees.
+  $("employeesMenu")?.classList.toggle(
+    "hidden",
+    !canCreateEmployees()
+  );
 }
 
 /* ================= PAGE NAVIGATION ================= */
@@ -263,9 +329,16 @@ function applyRolePermissions() {
 async function showPage(page) {
   if (!currentProfile) return;
 
-  if (!isOwner() &&
-      !["pos", "sales"].includes(page)) {
-    page = "pos";
+  const allowedEmployeePages = ["pos", "sales"];
+
+  if (!isOwner()) {
+    if (allowedEmployeePages.includes(page)) {
+      // Allowed
+    } else if (page === "employees" && canCreateEmployees()) {
+      // Authorized employee can create accounts
+    } else {
+      page = "pos";
+    }
   }
 
   currentPage = page;
@@ -667,8 +740,10 @@ function updateCart() {
   if ($("cartTotal")) $("cartTotal").textContent = money(total);
 
   const completeButton = $("completeSaleButton");
+
   if (completeButton) {
-    completeButton.disabled = cart.length === 0 || discount > subtotal;
+    completeButton.disabled =
+      cart.length === 0 || discount > subtotal;
   }
 }
 
@@ -678,6 +753,7 @@ function changeCart(productId, action) {
 
   if (action === "plus") item.quantity += 1;
   if (action === "minus") item.quantity -= 1;
+
   if (action === "remove" || item.quantity <= 0) {
     cart = cart.filter(i => i.product_id !== productId);
   }
@@ -708,9 +784,11 @@ async function completeSale() {
 
   const discount = Number($("billDiscount")?.value || 0);
 
-  if (!Number.isFinite(discount) ||
-      discount < 0 ||
-      discount > subtotal) {
+  if (
+    !Number.isFinite(discount) ||
+    discount < 0 ||
+    discount > subtotal
+  ) {
     notify("Discount එක පරීක්ෂා කරන්න.", "error");
     return;
   }
@@ -764,8 +842,11 @@ async function completeSale() {
 
   } catch (error) {
     showError(error, "Sale එක Save කරන්න බැරි වුණා.");
-    button.disabled = false;
-    button.textContent = "COMPLETE SALE";
+
+    if (button) {
+      button.disabled = false;
+      button.textContent = "COMPLETE SALE";
+    }
   }
 }
 
@@ -836,7 +917,6 @@ async function showReceipt(receipt) {
   if (printNow) window.print();
 }
 
-
 /* ================= SALES HISTORY ================= */
 
 async function renderSales() {
@@ -869,7 +949,6 @@ async function renderSales() {
   await loadSales();
 }
 
-
 /* ================= DATE RANGE ================= */
 
 function dateRange(filter, from, to) {
@@ -878,7 +957,6 @@ function dateRange(filter, from, to) {
   const start = new Date(now);
   const end = new Date(now);
 
-  // Local day start and end
   start.setHours(0, 0, 0, 0);
   end.setHours(23, 59, 59, 999);
 
@@ -907,6 +985,14 @@ function dateRange(filter, from, to) {
 
     const customStart = new Date(from + "T00:00:00");
     const customEnd = new Date(to + "T23:59:59.999");
+
+    if (
+      Number.isNaN(customStart.getTime()) ||
+      Number.isNaN(customEnd.getTime()) ||
+      customStart > customEnd
+    ) {
+      throw new Error("Date range එක නිවැරදිව තෝරන්න.");
+    }
 
     return {
       start: customStart.toISOString(),
@@ -1025,7 +1111,6 @@ async function loadSales() {
     </div>
   `;
 }
-
 
 /* ================= VIEW SALE ================= */
 
@@ -1216,8 +1301,10 @@ function showProductForm(product = null) {
       selling_price: Number(form.get("selling_price"))
     };
 
-    if (!Number.isFinite(payload.selling_price) ||
-        payload.selling_price < 0) {
+    if (
+      !Number.isFinite(payload.selling_price) ||
+      payload.selling_price < 0
+    ) {
       notify("Price එක නිවැරදිව ඇතුළත් කරන්න.", "error");
       return;
     }
@@ -1644,59 +1731,423 @@ async function loadReport() {
   `;
 }
 
-/* ================= EMPLOYEES ================= */
+/* ================= EMPLOYEE MANAGEMENT ================= */
 
 async function renderEmployees() {
-  if (!isOwner()) return;
+  if (!canCreateEmployees()) return;
 
-  const { data, error } = await db
-    .from("profiles")
-    .select("id,username,full_name,role,active,created_at")
-    .order("created_at", { ascending: false });
+  const owner = isOwner();
 
-  if (error) throw error;
+  let employees = [];
+  let pendingEmployees = [];
+
+  // Only Owner can read all employee profiles.
+  if (owner) {
+    const { data, error } = await db
+      .from("profiles")
+      .select(`
+        id,
+        username,
+        full_name,
+        role,
+        active,
+        approval_status,
+        can_create_employees,
+        created_at,
+        created_by
+      `)
+      .eq("role", "employee")
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+
+    employees = data || [];
+
+    pendingEmployees = employees.filter(
+      employee => employee.approval_status === "pending"
+    );
+  }
 
   $("pageContent").innerHTML = `
     <div class="page-heading">
       <h2>Employee Management</h2>
     </div>
 
-    <div class="alert alert-success">
-      Employee accounts are linked to Supabase Authentication.
-      New employee account creation will be connected through a
-      secure server-side Edge Function.
+    <div class="card" style="margin-bottom:20px">
+      <h3 class="card-title">➕ Create Employee Account</h3>
+
+      <p style="margin-bottom:15px;color:#718078">
+        New employee accounts will remain pending until the Owner approves them.
+      </p>
+
+      <form id="employeeCreateForm">
+
+        <div class="form-grid">
+
+          <div class="form-field">
+            <label>Full Name</label>
+            <input
+              name="full_name"
+              type="text"
+              placeholder="Employee full name"
+              maxlength="100"
+              required
+            >
+          </div>
+
+          <div class="form-field">
+            <label>Username</label>
+            <input
+              name="username"
+              type="text"
+              placeholder="Username"
+              minlength="3"
+              maxlength="30"
+              pattern="[A-Za-z0-9.-]+"
+              required
+            >
+          </div>
+
+          <div class="form-field">
+            <label>Email Address</label>
+            <input
+              name="email"
+              type="email"
+              placeholder="employee@example.com"
+              required
+            >
+          </div>
+
+          <div class="form-field">
+            <label>Password</label>
+            <input
+              name="password"
+              type="password"
+              minlength="8"
+              placeholder="Minimum 8 characters"
+              required
+            >
+          </div>
+
+          <div class="form-field">
+            <label>Preferred Language</label>
+            <select name="language">
+              <option value="si">සිංහල</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+
+        </div>
+
+        <button
+          type="submit"
+          class="btn btn-primary"
+          id="createEmployeeButton"
+        >
+          Create Employee Account
+        </button>
+
+      </form>
     </div>
 
-    <div class="card">
-      <div class="table-container">
-        <table>
-          <thead>
-            <tr>
-              <th>Username</th>
-              <th>Full Name</th>
-              <th>Role</th>
-              <th>Status</th>
-              <th>Created</th>
-            </tr>
-          </thead>
+    ${owner ? `
+      <div class="card" style="margin-bottom:20px">
+        <div class="page-heading">
+          <h3>⏳ Pending Approvals</h3>
+          <strong>${pendingEmployees.length} Pending</strong>
+        </div>
 
-          <tbody>
-            ${(data || []).map(p => `
+        <div class="table-container">
+          <table>
+            <thead>
               <tr>
-                <td>${escapeHTML(p.username || "-")}</td>
-                <td>${escapeHTML(p.full_name || "-")}</td>
-                <td>${escapeHTML(p.role)}</td>
-                <td class="${p.active ? "status-active" : "status-inactive"}">
-                  ${p.active ? "Active" : "Inactive"}
-                </td>
-                <td>${new Date(p.created_at).toLocaleDateString()}</td>
+                <th>Username</th>
+                <th>Full Name</th>
+                <th>Created</th>
+                <th>Action</th>
               </tr>
-            `).join("")}
-          </tbody>
-        </table>
+            </thead>
+
+            <tbody>
+              ${pendingEmployees.map(employee => `
+                <tr>
+                  <td>${escapeHTML(employee.username)}</td>
+                  <td>${escapeHTML(employee.full_name)}</td>
+                  <td>
+                    ${employee.created_at
+                      ? new Date(employee.created_at).toLocaleDateString()
+                      : "-"}
+                  </td>
+                  <td>
+                    <button
+                      class="btn btn-success"
+                      data-approve-employee="${employee.id}"
+                    >
+                      Approve
+                    </button>
+
+                    <button
+                      class="btn btn-danger"
+                      data-reject-employee="${employee.id}"
+                    >
+                      Reject
+                    </button>
+                  </td>
+                </tr>
+              `).join("") || `
+                <tr>
+                  <td colspan="4">No pending accounts.</td>
+                </tr>
+              `}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+
+      <div class="card">
+        <h3 class="card-title">👥 All Employee Accounts</h3>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th>Full Name</th>
+                <th>Status</th>
+                <th>Account Creation Permission</th>
+                <th>Created</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              ${employees.map(employee => `
+                <tr>
+                  <td>${escapeHTML(employee.username || "-")}</td>
+
+                  <td>${escapeHTML(employee.full_name || "-")}</td>
+
+                  <td>
+                    ${
+                      employee.approval_status === "approved"
+                        ? '<span class="status-active">Approved</span>'
+                        : employee.approval_status === "pending"
+                          ? '<span>Pending</span>'
+                          : '<span class="status-inactive">Rejected</span>'
+                    }
+                  </td>
+
+                  <td>
+                    ${
+                      employee.approval_status === "approved"
+                        ? `
+                          <button
+                            class="btn ${employee.can_create_employees ? "btn-danger" : "btn-success"}"
+                            data-toggle-employee-permission="${employee.id}"
+                            data-permission="${employee.can_create_employees === true}"
+                          >
+                            ${employee.can_create_employees
+                              ? "Revoke Permission"
+                              : "Grant Permission"}
+                          </button>
+                        `
+                        : "-"
+                    }
+                  </td>
+
+                  <td>
+                    ${employee.created_at
+                      ? new Date(employee.created_at).toLocaleDateString()
+                      : "-"}
+                  </td>
+                </tr>
+              `).join("") || `
+                <tr>
+                  <td colspan="5">No employee accounts found.</td>
+                </tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : `
+      <div class="alert alert-success">
+        ඔබට අලුත් Employee accounts සෑදීමට අවසර ලබා දී ඇත.
+        සියලුම accounts Owner විසින් අනුමත කළ යුතුය.
+      </div>
+    `}
   `;
+
+  const createForm = $("employeeCreateForm");
+
+  createForm.onsubmit = async (event) => {
+    event.preventDefault();
+
+    if (!canCreateEmployees()) {
+      notify("ඔබට Employee accounts සෑදීමට අවසර නැත.", "error");
+      return;
+    }
+
+    const form = new FormData(createForm);
+
+    const payload = {
+      full_name: String(form.get("full_name") || "").trim(),
+      username: String(form.get("username") || "").trim(),
+      email: String(form.get("email") || "").trim(),
+      password: String(form.get("password") || ""),
+      language: String(form.get("language") || "si")
+    };
+
+    if (
+      !payload.full_name ||
+      !payload.username ||
+      !payload.email ||
+      payload.password.length < 8
+    ) {
+      notify("සියලු විස්තර නිවැරදිව ඇතුළත් කරන්න.", "error");
+      return;
+    }
+
+    const button = $("createEmployeeButton");
+
+    button.disabled = true;
+    button.textContent = "Creating Account...";
+
+    try {
+      const { data, error } = await db.functions.invoke(
+        "create-employee",
+        {
+          body: payload
+        }
+      );
+
+      if (error) {
+        throw new Error(
+          data?.error ||
+          error.message ||
+          "Employee account creation failed."
+        );
+      }
+
+      if (data?.error) {
+        throw new Error(data.error);
+      }
+
+      notify(
+        "Employee account එක සාර්ථකව සාදා ඇත. Owner අනුමැතිය ලැබෙනතුරු Pending වේ."
+      );
+
+      await renderEmployees();
+
+    } catch (error) {
+      showError(error, "Employee account එක සෑදීමට නොහැකි වුණා.");
+
+      button.disabled = false;
+      button.textContent = "Create Employee Account";
+    }
+  };
+}
+
+/* ================= APPROVE / REJECT EMPLOYEE ================= */
+
+async function updateEmployeeApproval(employeeId, decision) {
+  if (!isOwner()) {
+    notify("Only Owner can approve or reject accounts.", "error");
+    return;
+  }
+
+  const actionText =
+    decision === "approve" ? "Approve" : "Reject";
+
+  if (!confirm(`මෙම Employee account එක ${actionText} කරන්නද?`)) {
+    return;
+  }
+
+  try {
+    const { data, error } = await db.functions.invoke(
+      "approve-employee",
+      {
+        body: {
+          employee_id: employeeId,
+          decision
+        }
+      }
+    );
+
+    if (error) {
+      throw new Error(
+        data?.error ||
+        error.message ||
+        "Approval operation failed."
+      );
+    }
+
+    if (data?.error) {
+      throw new Error(data.error);
+    }
+
+    notify(
+      decision === "approve"
+        ? "Employee account approved successfully."
+        : "Employee account rejected."
+    );
+
+    await renderEmployees();
+
+  } catch (error) {
+    showError(error, "Account approval operation failed.");
+  }
+}
+
+/* ================= EMPLOYEE PERMISSIONS ================= */
+
+async function toggleEmployeePermission(employeeId, currentPermission) {
+  if (!isOwner()) {
+    notify("Only Owner can manage employee permissions.", "error");
+    return;
+  }
+
+  const newPermission = !currentPermission;
+
+  const message = newPermission
+    ? "මෙම Employeeට අලුත් Employee accounts සෑදීමට අවසර දෙන්නද?"
+    : "මෙම Employeeගේ account creation permission ඉවත් කරන්නද?";
+
+  if (!confirm(message)) return;
+
+  try {
+    const { data, error } = await db.functions.invoke(
+      "manage-employee-permission",
+      {
+        body: {
+          employee_id: employeeId,
+          can_create_employees: newPermission
+        }
+      }
+    );
+
+    if (error) {
+      throw new Error(
+        data?.error ||
+        error.message ||
+        "Permission update failed."
+      );
+    }
+
+    if (data?.error) {
+      throw new Error(data.error);
+    }
+
+    notify(
+      newPermission
+        ? "Employee account creation permission granted."
+        : "Employee account creation permission revoked."
+    );
+
+    await renderEmployees();
+
+  } catch (error) {
+    showError(error, "Permission update failed.");
+  }
 }
 
 /* ================= AUDIT LOGS ================= */
@@ -1813,12 +2264,14 @@ document.addEventListener("click", async event => {
   }
 
   const addProduct = event.target.closest("[data-add-product]");
+
   if (addProduct) {
     addToCart(addProduct.dataset.addProduct);
     return;
   }
 
   const cartButton = event.target.closest("[data-cart-action]");
+
   if (cartButton) {
     changeCart(
       cartButton.dataset.productId,
@@ -1828,6 +2281,7 @@ document.addEventListener("click", async event => {
   }
 
   const categoryButton = event.target.closest("[data-category]");
+
   if (categoryButton) {
     selectedCategory = categoryButton.dataset.category;
 
@@ -1845,6 +2299,7 @@ document.addEventListener("click", async event => {
   }
 
   const paymentButton = event.target.closest("[data-payment]");
+
   if (paymentButton) {
     setPaymentMethod(paymentButton.dataset.payment);
     return;
@@ -1857,7 +2312,11 @@ document.addEventListener("click", async event => {
 
   if (event.target.closest("#clearCartButton")) {
     cart = [];
-    if ($("billDiscount")) $("billDiscount").value = "0";
+
+    if ($("billDiscount")) {
+      $("billDiscount").value = "0";
+    }
+
     updateCart();
     return;
   }
@@ -1868,6 +2327,7 @@ document.addEventListener("click", async event => {
   }
 
   const editProduct = event.target.closest("[data-edit-product]");
+
   if (editProduct) {
     const product = window.allProducts.find(
       p => p.id === editProduct.dataset.editProduct
@@ -1877,7 +2337,9 @@ document.addEventListener("click", async event => {
     return;
   }
 
-  const toggleProductButton = event.target.closest("[data-toggle-product]");
+  const toggleProductButton =
+    event.target.closest("[data-toggle-product]");
+
   if (toggleProductButton) {
     try {
       await toggleProduct(
@@ -1887,10 +2349,13 @@ document.addEventListener("click", async event => {
     } catch (error) {
       showError(error);
     }
+
     return;
   }
 
-  const toggleCategoryButton = event.target.closest("[data-toggle-category]");
+  const toggleCategoryButton =
+    event.target.closest("[data-toggle-category]");
+
   if (toggleCategoryButton) {
     try {
       await toggleCategory(
@@ -1900,16 +2365,19 @@ document.addEventListener("click", async event => {
     } catch (error) {
       showError(error);
     }
+
     return;
   }
 
   const viewSaleButton = event.target.closest("[data-view-sale]");
+
   if (viewSaleButton) {
     try {
       await viewSale(viewSaleButton.dataset.viewSale);
     } catch (error) {
       showError(error);
     }
+
     return;
   }
 
@@ -1919,6 +2387,7 @@ document.addEventListener("click", async event => {
     } catch (error) {
       showError(error);
     }
+
     return;
   }
 
@@ -1928,8 +2397,51 @@ document.addEventListener("click", async event => {
     } catch (error) {
       showError(error);
     }
+
+    return;
+  }
+
+  // Owner: approve pending employee.
+  const approveButton =
+    event.target.closest("[data-approve-employee]");
+
+  if (approveButton) {
+    await updateEmployeeApproval(
+      approveButton.dataset.approveEmployee,
+      "approve"
+    );
+
+    return;
+  }
+
+  // Owner: reject pending employee.
+  const rejectButton =
+    event.target.closest("[data-reject-employee]");
+
+  if (rejectButton) {
+    await updateEmployeeApproval(
+      rejectButton.dataset.rejectEmployee,
+      "reject"
+    );
+
+    return;
+  }
+
+  // Owner: grant or revoke account creation permission.
+  const permissionButton =
+    event.target.closest("[data-toggle-employee-permission]");
+
+  if (permissionButton) {
+    await toggleEmployeePermission(
+      permissionButton.dataset.toggleEmployeePermission,
+      permissionButton.dataset.permission === "true"
+    );
+
+    return;
   }
 });
+
+/* ================= INPUT HANDLERS ================= */
 
 document.addEventListener("input", event => {
   if (event.target.id === "billDiscount") {
@@ -1940,16 +2452,20 @@ document.addEventListener("input", event => {
 document.addEventListener("change", event => {
   if (event.target.id === "salesDateFilter") {
     const custom = event.target.value === "custom";
+
     $("salesFrom")?.classList.toggle("hidden", !custom);
     $("salesTo")?.classList.toggle("hidden", !custom);
   }
 
   if (event.target.id === "reportFilter") {
     const custom = event.target.value === "custom";
+
     $("reportFrom")?.classList.toggle("hidden", !custom);
     $("reportTo")?.classList.toggle("hidden", !custom);
   }
 });
+
+/* ================= SIDEBAR / LOGOUT ================= */
 
 $("sidebarToggle")?.addEventListener("click", () => {
   $("sidebar")?.classList.toggle("open");
@@ -1963,6 +2479,9 @@ db.auth.onAuthStateChange((event, session) => {
   if (event === "SIGNED_OUT") {
     currentUser = null;
     currentProfile = null;
+    cart = [];
+    lastReceipt = null;
+
     showLogin();
   }
 });
@@ -1972,10 +2491,12 @@ db.auth.onAuthStateChange((event, session) => {
 async function initializeApp() {
   if (SUPABASE_PUBLISHABLE_KEY.includes("PASTE_YOUR")) {
     console.error("Please add your Supabase Publishable Key.");
+
     if ($("loginMessage")) {
       $("loginMessage").textContent =
         "Supabase Publishable Key එක app.js එකට ඇතුළත් කරන්න.";
     }
+
     return;
   }
 
