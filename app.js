@@ -1561,9 +1561,11 @@ async function renderExpenses() {
 
   if (error) throw error;
 
-  const total = (expenses || []).reduce(
-    (sum, e) => sum + Number(e.amount), 0
-  );
+  const allExpenses = expenses || [];
+
+  const total = allExpenses
+    .filter(e => e.status === "completed")
+    .reduce((sum, e) => sum + Number(e.amount), 0);
 
   $("pageContent").innerHTML = `
     <div class="page-heading">
@@ -1575,7 +1577,6 @@ async function renderExpenses() {
       <h3 class="card-title">Add Expense</h3>
 
       <form id="expenseForm">
-
         <div class="form-grid">
 
           <div class="form-field">
@@ -1612,7 +1613,6 @@ async function renderExpenses() {
         </div>
 
         <button class="btn btn-primary">Save Expense</button>
-
       </form>
     </div>
 
@@ -1628,26 +1628,44 @@ async function renderExpenses() {
               <th>Description</th>
               <th>Payment</th>
               <th>Amount</th>
+              <th>Status</th>
+              <th>Action</th>
             </tr>
           </thead>
 
-          <tbody>
-            ${(expenses || []).map(e => `
+          <tbody id="expenseTableBody">
+            ${allExpenses.map(e => `
               <tr>
                 <td>${escapeHTML(e.expense_date)}</td>
                 <td>${escapeHTML(e.category)}</td>
                 <td>${escapeHTML(e.description || "-")}</td>
                 <td>${escapeHTML(e.payment_method)}</td>
                 <td>${money(e.amount)}</td>
+                <td>
+                  ${e.status === "cancelled" ? "Cancelled" : "Completed"}
+                </td>
+                <td>
+                  ${e.status === "completed" ? `
+                    <button
+                      class="btn btn-secondary"
+                      data-cancel-expense="${e.id}">
+                      Cancel
+                    </button>
+                  ` : "-"}
+                </td>
               </tr>
             `).join("") || `
-              <tr><td colspan="5">No expenses found.</td></tr>
+              <tr>
+                <td colspan="7">No expenses found.</td>
+              </tr>
             `}
           </tbody>
         </table>
       </div>
     </div>
   `;
+
+  /* SAVE EXPENSE */
 
   $("expenseForm").onsubmit = async (event) => {
     event.preventDefault();
@@ -1677,6 +1695,55 @@ async function renderExpenses() {
     notify("Expense saved.");
     await renderExpenses();
   };
+
+  /* CANCEL EXPENSE */
+
+  $("expenseTableBody").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-cancel-expense]");
+
+    if (!button) return;
+
+    const expenseId = button.dataset.cancelExpense;
+
+    await cancelExpense(expenseId);
+  });
+}
+
+/* ================= CANCEL EXPENSE ================= */
+
+async function cancelExpense(expenseId) {
+  if (!isOwner()) {
+    notify("Only Owner can cancel expenses.", "error");
+    return;
+  }
+
+  const confirmed = confirm(
+    "මෙම Expense එක Cancel කරන්න අවශ්‍යද?"
+  );
+
+  if (!confirmed) return;
+
+  const { data, error } = await db
+    .from("expenses")
+    .update({ status: "cancelled" })
+    .eq("id", expenseId)
+    .eq("status", "completed")
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    showError(error);
+    return;
+  }
+
+  if (!data) {
+    notify("Expense එක වෙනස් වී තිබිය හැකියි. නැවත පරීක්ෂා කරන්න.", "error");
+    await renderExpenses();
+    return;
+  }
+
+  notify("Expense cancelled successfully.");
+  await renderExpenses();
 }
 
 /* ================= REPORTS ================= */
