@@ -836,6 +836,7 @@ async function showReceipt(receipt) {
   if (printNow) window.print();
 }
 
+
 /* ================= SALES HISTORY ================= */
 
 async function renderSales() {
@@ -868,28 +869,52 @@ async function renderSales() {
   await loadSales();
 }
 
+
+/* ================= DATE RANGE ================= */
+
 function dateRange(filter, from, to) {
   const now = new Date();
+
   const start = new Date(now);
   const end = new Date(now);
 
+  // Local day start and end
+  start.setHours(0, 0, 0, 0);
+  end.setHours(23, 59, 59, 999);
+
   if (filter === "today") {
-    // Current day
-  } else if (filter === "yesterday") {
+    // Today
+  }
+
+  else if (filter === "yesterday") {
     start.setDate(start.getDate() - 1);
     end.setDate(end.getDate() - 1);
-  } else if (filter === "week") {
+  }
+
+  else if (filter === "week") {
     const day = (start.getDay() + 6) % 7;
     start.setDate(start.getDate() - day);
-  } else if (filter === "month") {
+  }
+
+  else if (filter === "month") {
     start.setDate(1);
-  } else if (filter === "custom") {
-    if (!from || !to) throw new Error("Custom date range එක තෝරන්න.");
+  }
+
+  else if (filter === "custom") {
+    if (!from || !to) {
+      throw new Error("Custom date range එක තෝරන්න.");
+    }
+
+    const customStart = new Date(from + "T00:00:00");
+    const customEnd = new Date(to + "T23:59:59.999");
+
     return {
-      start: from + "T00:00:00",
-      end: to + "T23:59:59.999"
+      start: customStart.toISOString(),
+      end: customEnd.toISOString()
     };
-  } else {
+  }
+
+  else {
     return null;
   }
 
@@ -898,6 +923,8 @@ function dateRange(filter, from, to) {
     end: end.toISOString()
   };
 }
+
+/* ================= LOAD SALES ================= */
 
 async function loadSales() {
   const filter = $("salesDateFilter")?.value || "today";
@@ -949,6 +976,7 @@ async function loadSales() {
     <div class="card">
       <div class="page-heading">
         <h3>Sales: ${filteredSales.length}</h3>
+
         <strong>
           ${money(filteredSales
             .filter(s => s.status === "completed")
@@ -987,7 +1015,9 @@ async function loadSales() {
                 </td>
               </tr>
             `).join("") || `
-              <tr><td colspan="7">No sales found.</td></tr>
+              <tr>
+                <td colspan="7">No sales found.</td>
+              </tr>
             `}
           </tbody>
         </table>
@@ -995,6 +1025,9 @@ async function loadSales() {
     </div>
   `;
 }
+
+
+/* ================= VIEW SALE ================= */
 
 async function viewSale(saleId) {
   const { data: sale, error } = await db
@@ -1024,6 +1057,7 @@ async function viewSale(saleId) {
   };
 
   await showReceipt(lastReceipt);
+
   notify("Receipt loaded. Print කරන්න අවශ්‍ය නම් නැවත Print තෝරන්න.");
 }
 
