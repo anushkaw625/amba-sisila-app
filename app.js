@@ -1,3678 +1,1951 @@
-alert("අඹ සිසිල app.js loaded!");
-window.onerror = function (message, source, lineno, colno) {
-  alert(
-    "JavaScript Error:\n" +
-    message +
-    "\nLine: " +
-    lineno
-  );
-};
-// ============================================================
-// අඹ සිසිල Management System
-// Supabase Authentication + Role Based Access + POS
-// ============================================================
 
+/* =====================================================
+   AMBA SISILA MANAGEMENT SYSTEM
+   Supabase + Authentication + POS
+   Version 1.0
+===================================================== */
 
-// ============================================================
-// SUPABASE CONFIG
-// ============================================================
+/* ================= SUPABASE CONFIG ================= */
 
-const SUPABASE_URL =
-  "https://wazmcrsdzehterjkyeqt.supabase.co";
+// Paste your Supabase Publishable Key below.
+// Never put a Supabase Secret or Service Role Key here.
 
-// IMPORTANT:
-// මෙතන දැනට ඔයාගේ app.js එකේ තියෙන SAME
-// Supabase Publishable Key එක දාන්න.
-//
-// Service Role / Secret Key එක දාන්න එපා.
+const SUPABASE_URL = "https://wazmcrsdzehterjkyeqt.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_pxnXrMQ7wDKH5bvizimAKw_ELu-HO-t";
 
-const SUPABASE_PUBLISHABLE_KEY =
-  "sb_publishable_pxnXrMQ7wDKH5bvizimAKw_ELu-HO-t";
+const db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
 
-
-const supabase =
-  window.supabase.createClient(
-    SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY
-  );
-
-
-// ============================================================
-// GLOBAL STATE
-// ============================================================
+/* ================= GLOBAL VARIABLES ================= */
 
 let currentUser = null;
 let currentProfile = null;
-
 let currentPage = "dashboard";
 
-let language =
-  localStorage.getItem("amba_language") || "si";
+let cart = [];
+let selectedPaymentMethod = "cash";
+let selectedCategory = "all";
+let currentLanguage = localStorage.getItem("amba_language") || "si";
+let lastReceipt = null;
 
+const $ = (id) => document.getElementById(id);
 
-// ============================================================
-// TRANSLATIONS
-// ============================================================
+const money = (amount) =>
+  "Rs. " + Number(amount || 0).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
 
-const dict = {
-
-  si: {
-
-    dashboard: "Dashboard",
-    pos: "POS / Sales",
-    products: "Products",
-    stock: "Stock",
-    expenses: "Expenses",
-    reports: "Reports",
-    employees: "Employees",
-    settings: "Settings",
-    logout: "Logout",
-
-    welcome: "ආයුබෝවන්",
-    totalSales: "මුළු විකුණුම්",
-    todaySales: "අද විකුණුම්",
-    totalOrders: "මුළු Orders",
-    profit: "ලාභය",
-    lowStock: "අඩු Stock",
-    recentSales: "මෑත විකුණුම්",
-
-    productsCount: "භාණ්ඩ ගණන",
-    noData: "දත්ත නොමැත",
-
-    username: "Username",
-    password: "Password",
-    login: "Login",
-    forgotPassword: "Password අමතකද?",
-    loginError: "Username හෝ Password වැරදියි.",
-
-    productsTitle: "Products",
-    stockTitle: "Stock",
-    expensesTitle: "Expenses",
-    reportsTitle: "Reports",
-    employeesTitle: "Employees",
-    settingsTitle: "Settings",
-
-    currentSale: "වත්මන් බිල්පත",
-    total: "මුළු එකතුව",
-    paymentMethod: "ගෙවීමේ ක්‍රමය",
-    cash: "මුදල්",
-    card: "කාඩ්",
-    customerGave: "Customer අපට දුන් මුදල",
-    change: "ආපසු දිය යුතු මුදල",
-    remaining: "තව ගෙවිය යුතු මුදල",
-    completeSale: "බිල්පත අවසන් කරන්න",
-    clearBill: "බිල්පත Clear කරන්න",
-    productsEmpty: "Products නැහැ.",
-    cartEmpty: "භාණ්ඩ එකතු කරලා නැහැ.",
-
-    saving: "Save වෙමින්...",
-    saleCompleted: "බිල්පත සාර්ථකව අවසන් කළා!",
-    saleFailed: "බිල්පත අවසන් කරන්න බැරි වුණා.",
-    paymentNotEnough: "Customer දුන් මුදල ප්‍රමාණවත් නැහැ.",
-    loginAgain: "කරුණාකර නැවත Login වෙන්න.",
-    cartEmptyError: "බිල්පත හිස්."
-
-  },
-
-
-  en: {
-
-    dashboard: "Dashboard",
-    pos: "POS / Sales",
-    products: "Products",
-    stock: "Stock",
-    expenses: "Expenses",
-    reports: "Reports",
-    employees: "Employees",
-    settings: "Settings",
-    logout: "Logout",
-
-    welcome: "Welcome",
-    totalSales: "Total Sales",
-    todaySales: "Today's Sales",
-    totalOrders: "Total Orders",
-    profit: "Profit",
-    lowStock: "Low Stock",
-    recentSales: "Recent Sales",
-
-    productsCount: "Products",
-    noData: "No data",
-
-    username: "Username",
-    password: "Password",
-    login: "Login",
-    forgotPassword: "Forgot password?",
-    loginError: "Invalid username or password.",
-
-    productsTitle: "Products",
-    stockTitle: "Stock",
-    expensesTitle: "Expenses",
-    reportsTitle: "Reports",
-    employeesTitle: "Employees",
-    settingsTitle: "Settings",
-
-    currentSale: "Current Sale",
-    total: "Total",
-    paymentMethod: "Payment Method",
-    cash: "Cash",
-    card: "Card",
-    customerGave: "Customer gave",
-    change: "Change",
-    remaining: "Remaining",
-    completeSale: "Complete Sale",
-    clearBill: "Clear Bill",
-    productsEmpty: "No products.",
-    cartEmpty: "No items added.",
-
-    saving: "Saving...",
-    saleCompleted: "Sale completed successfully!",
-    saleFailed: "Sale could not be completed.",
-    paymentNotEnough: "Customer payment is not enough.",
-    loginAgain: "Please login again.",
-    cartEmptyError: "Cart is empty."
-
-  }
-
+const today = () => {
+  const d = new Date();
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0")
+  ].join("-");
 };
 
+const escapeHTML = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
 
-// ============================================================
-// TRANSLATION
-// ============================================================
+const isOwner = () => currentProfile?.role === "owner";
 
-function t(key) {
+const text = (si, en) =>
+  currentLanguage === "si" ? si : en;
 
-  return (
-    dict[language] &&
-    dict[language][key]
-  ) || key;
+function notify(message, type = "success") {
+  const old = $("appNotice");
+  if (old) old.remove();
 
+  const notice = document.createElement("div");
+  notice.id = "appNotice";
+  notice.className = `alert alert-${type === "error" ? "error" : "success"}`;
+  notice.textContent = message;
+
+  const content = $("pageContent");
+  if (content) content.prepend(notice);
+
+  setTimeout(() => notice.remove(), 4500);
 }
 
-
-// ============================================================
-// MONEY
-// ============================================================
-
-function money(value) {
-
-  return "Rs. " +
-    Number(value || 0).toLocaleString(
-      "en-LK",
-      {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-      }
-    );
-
+function showError(error, fallback = "Something went wrong.") {
+  console.error(error);
+  notify(error?.message || fallback, "error");
 }
 
-
-// ============================================================
-// HTML ESCAPE
-// ============================================================
-
-function escapeHTML(value) {
-
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return "";
-  }
-
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-
-}
-
-
-// ============================================================
-// DATE
-// ============================================================
-
-function formatDate(value) {
-
-  if (!value) return "-";
-
-  const date =
-    new Date(value);
-
-  return date.toLocaleString(
-    "en-LK",
-    {
-      dateStyle: "medium",
-      timeStyle: "short"
-    }
-  );
-
-}
-
-
-// ============================================================
-// SHOW LOGIN
-// ============================================================
-
-function showLogin() {
-
-  const loginScreen =
-    document.getElementById("loginScreen");
-
-  const mainApp =
-    document.getElementById("mainApp");
-
-
-  if (loginScreen) {
-
-    loginScreen.classList.remove(
-      "app-hidden"
-    );
-
-  }
-
-
-  if (mainApp) {
-
-    mainApp.classList.add(
-      "app-hidden"
-    );
-
-  }
-
-}
-
-
-// ============================================================
-// SHOW APP
-// ============================================================
-
-function showApp() {
-
-  const loginScreen =
-    document.getElementById("loginScreen");
-
-  const mainApp =
-    document.getElementById("mainApp");
-
-
-  if (loginScreen) {
-
-    loginScreen.classList.add(
-      "app-hidden"
-    );
-
-  }
-
-
-  if (mainApp) {
-
-    mainApp.classList.remove(
-      "app-hidden"
-    );
-
-  }
-
-}
-
-
-// ============================================================
-// LOGIN
-// ============================================================
+/* ================= AUTHENTICATION ================= */
 
 async function loginUser(event) {
+  event?.preventDefault();
 
-  if (event) {
-
-    event.preventDefault();
-
-    event.stopPropagation();
-
-  }
-
-
-  const usernameInput =
-    document.getElementById(
-      "loginUsername"
-    );
-
-  const passwordInput =
-    document.getElementById(
-      "loginPassword"
-    );
-
-  const message =
-    document.getElementById(
-      "loginMessage"
-    );
-
-
-  const username =
-    usernameInput
-      ? usernameInput.value.trim()
-      : "";
-
-  const password =
-    passwordInput
-      ? passwordInput.value
-      : "";
-
+  const username = $("loginUsername")?.value.trim();
+  const password = $("loginPassword")?.value;
+  const message = $("loginMessage");
+  const button = $("loginButton");
 
   if (!username || !password) {
-
-    if (message) {
-
-      message.textContent =
-        "Username සහ Password ඇතුළත් කරන්න.";
-
-    }
-
+    if (message) message.textContent = "Username සහ Password ඇතුළත් කරන්න.";
     return;
-
   }
 
-
-  if (message) {
-
-    message.textContent =
-      "Login වෙමින්...";
-
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Please wait...";
   }
 
+  if (message) message.textContent = "";
 
   try {
-
-    // --------------------------------------------------------
-    // Username → Email
-    // --------------------------------------------------------
-
-    const {
-      data: email,
-      error: emailError
-    } =
-      await supabase.rpc(
-        "get_login_email",
-        {
-          p_username: username
-        }
-      );
-
-
-    console.log(
-      "Username lookup:",
-      username
-    );
-
-    console.log(
-      "Email returned:",
-      email
-    );
-
-
-    if (emailError) {
-
-      console.error(
-        "Username lookup error:",
-        emailError
-      );
-
-      throw new Error(
-        "Username lookup failed: " +
-        emailError.message
-      );
-
-    }
-
-
-    if (!email) {
-
-      throw new Error(
-        "Username not found."
-      );
-
-    }
-
-
-    // --------------------------------------------------------
-    // Supabase Auth
-    // --------------------------------------------------------
-
-    const {
-      data: authData,
-      error: authError
-    } =
-      await supabase.auth.signInWithPassword({
-
-        email: email,
-
-        password: password
-
+    const { data: email, error: emailError } =
+      await db.rpc("get_login_email", {
+        p_username: username
       });
 
+    if (emailError) throw emailError;
 
-    console.log(
-      "Auth response:",
-      authData
-    );
-
-
-    if (authError) {
-
-      console.error(
-        "Authentication error:",
-        authError
-      );
-
-      throw new Error(
-        authError.message
-      );
-
+    if (!email) {
+      throw new Error("Username එක හමු වුණේ නැහැ.");
     }
 
+    const { data, error } = await db.auth.signInWithPassword({
+      email,
+      password
+    });
 
-    if (
-      !authData ||
-      !authData.user
-    ) {
+    if (error) throw error;
 
-      throw new Error(
-        "Login succeeded but user data is missing."
-      );
+    currentUser = data.user;
 
+    await loadUserProfile();
+
+    if (!currentProfile || !currentProfile.active) {
+      await db.auth.signOut();
+      currentUser = null;
+      currentProfile = null;
+      throw new Error("මෙම Account එක අක්‍රිය කර ඇත.");
     }
 
-
-    currentUser =
-      authData.user;
-
-
-    // --------------------------------------------------------
-    // Load Profile
-    // --------------------------------------------------------
-
-    await loadProfile();
-
-
-    console.log(
-      "Loaded profile:",
-      currentProfile
-    );
-
-
-    if (!currentProfile) {
-
-      throw new Error(
-        "User profile was not found."
-      );
-
+    if (!["owner", "employee"].includes(currentProfile.role)) {
+      await db.auth.signOut();
+      currentUser = null;
+      currentProfile = null;
+      throw new Error("මෙම Account එකට අවසර නැත.");
     }
 
-
-    // --------------------------------------------------------
-    // Open App
-    // --------------------------------------------------------
-
-    showApp();
-
-    applyRolePermissions();
-
-    updateHeader();
-
-
-    if (
-      currentProfile.role ===
-      "employee"
-    ) {
-
-      await show("pos");
-
-    } else {
-
-      await show("dashboard");
-
-    }
-
-
-    // Clear password
-
-    if (passwordInput) {
-
-      passwordInput.value = "";
-
-    }
-
-
-    if (message) {
-
-      message.textContent = "";
-
-    }
-
+    await openApplication();
 
   } catch (error) {
-
-    console.error(
-      "LOGIN ERROR:",
-      error
-    );
-
-
-    if (message) {
-
-      message.textContent =
-        "Login failed: " +
-        (
-          error.message ||
-          "Unknown error"
-        );
-
+    if (message) message.textContent = error.message || "Login failed.";
+    console.error("Login error:", error);
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Login";
     }
-
   }
-
 }
 
+async function loadUserProfile() {
+  const { data, error } = await db
+    .from("profiles")
+    .select("id, username, full_name, role, language, active")
+    .eq("id", currentUser.id)
+    .single();
 
-// ============================================================
-// LOAD PROFILE
-// ============================================================
+  if (error) throw error;
 
-async function loadProfile() {
-
-  if (!currentUser) {
-
-    currentProfile = null;
-
-    return;
-
-  }
-
-
-  const {
-    data,
-    error
-  } =
-    await supabase
-      .from("profiles")
-      .select(
-        "id, username, full_name, role, language"
-      )
-      .eq(
-        "id",
-        currentUser.id
-      )
-      .maybeSingle();
-
-
-  if (error) {
-
-    console.error(
-      "Profile error:",
-      error
-    );
-
-    throw error;
-
-  }
-
-
-  currentProfile =
-    data;
-
-
-  if (currentProfile) {
-
-    if (
-      currentProfile.language === "si" ||
-      currentProfile.language === "en"
-    ) {
-
-      language =
-        currentProfile.language;
-
-      localStorage.setItem(
-        "amba_language",
-        language
-      );
-
-    }
-
-  }
-
+  currentProfile = data;
+  currentLanguage = data.language || currentLanguage;
+  localStorage.setItem("amba_language", currentLanguage);
 }
 
-
-// ============================================================
-// LOGOUT
-// ============================================================
-
-async function logoutUser(event) {
-
-  if (event) {
-
-    event.preventDefault();
-
-  }
-
-
+async function checkExistingSession() {
   try {
+    const { data, error } = await db.auth.getSession();
+    if (error) throw error;
 
-    await supabase.auth.signOut();
+    if (!data.session) return;
+
+    currentUser = data.session.user;
+
+    await loadUserProfile();
+
+    if (!currentProfile.active) {
+      await logoutUser();
+      return;
+    }
+
+    await openApplication();
 
   } catch (error) {
-
-    console.error(
-      "Logout error:",
-      error
-    );
-
+    console.error("Session check:", error);
+    await db.auth.signOut();
+    showLogin();
   }
+}
 
+async function logoutUser() {
+  try {
+    await db.auth.signOut();
+  } catch (error) {
+    console.error(error);
+  }
 
   currentUser = null;
-
   currentProfile = null;
-
-  posCart = [];
-
-  customerPaid = 0;
-
-  selectedPaymentMethod =
-    "cash";
-
+  cart = [];
+  lastReceipt = null;
 
   showLogin();
-
 }
 
+function showLogin() {
+  $("loginScreen")?.classList.remove("hidden");
+  $("appScreen")?.classList.add("hidden");
 
-// ============================================================
-// ROLE PERMISSIONS
-// ============================================================
+  if ($("loginPassword")) $("loginPassword").value = "";
+}
+
+/* ================= APPLICATION START ================= */
+
+async function openApplication() {
+  $("loginScreen")?.classList.add("hidden");
+  $("appScreen")?.classList.remove("hidden");
+
+  const name = currentProfile.full_name ||
+    currentProfile.username || "User";
+
+  $("currentUser").textContent = name;
+  $("userRole").textContent =
+    currentProfile.role === "owner" ? "OWNER" : "EMPLOYEE";
+
+  applyRolePermissions();
+
+  currentPage = isOwner() ? "dashboard" : "pos";
+
+  await showPage(currentPage);
+}
 
 function applyRolePermissions() {
-
-  const ownerOnlyMenus = [
-
+  const ownerMenus = [
     "dashboardMenu",
     "productsMenu",
-    "stockMenu",
+    "categoriesMenu",
     "expensesMenu",
     "reportsMenu",
     "employeesMenu",
+    "auditMenu",
     "settingsMenu"
-
   ];
 
-
-  const isOwner =
-    currentProfile &&
-    currentProfile.role === "owner";
-
-
-  ownerOnlyMenus.forEach(
-    id => {
-
-      const element =
-        document.getElementById(id);
-
-
-      if (!element) return;
-
-
-      if (isOwner) {
-
-        element.style.display = "";
-
-      } else {
-
-        element.style.display = "none";
-
-      }
-
+  ownerMenus.forEach(id => {
+    const element = $(id);
+    if (element) {
+      element.classList.toggle("hidden", !isOwner());
     }
-  );
+  });
 
-
-  const posMenu =
-    document.getElementById(
-      "posMenu"
-    );
-
-
-  if (posMenu) {
-
-    posMenu.style.display = "";
-
-  }
-
+  // POS and Sales are available to both roles.
+  $("posMenu")?.classList.remove("hidden");
+  $("salesMenu")?.classList.remove("hidden");
 }
 
+/* ================= PAGE NAVIGATION ================= */
 
-// ============================================================
-// HEADER
-// ============================================================
+async function showPage(page) {
+  if (!currentProfile) return;
 
-function updateHeader() {
-
-  const userElement =
-    document.getElementById(
-      "currentUser"
-    );
-
-
-  if (userElement) {
-
-    userElement.textContent =
-      currentProfile
-        ? (
-            currentProfile.full_name ||
-            currentProfile.username ||
-            ""
-          )
-        : "";
-
-  }
-
-
-  const langElement =
-    document.getElementById(
-      "lang"
-    );
-
-
-  if (langElement) {
-
-    langElement.textContent =
-      language === "si"
-        ? "සිං"
-        : "EN";
-
-  }
-
-
-  const dateElement =
-    document.getElementById(
-      "date"
-    );
-
-
-  if (dateElement) {
-
-    dateElement.textContent =
-      new Date().toLocaleDateString(
-        "en-LK",
-        {
-          year: "numeric",
-          month: "long",
-          day: "numeric"
-        }
-      );
-
-  }
-
-}
-
-
-// ============================================================
-// LANGUAGE
-// ============================================================
-
-async function setLang(lang) {
-
-  if (
-    lang !== "si" &&
-    lang !== "en"
-  ) {
-
-    return;
-
-  }
-
-
-  language =
-    lang;
-
-
-  localStorage.setItem(
-    "amba_language",
-    language
-  );
-
-
-  if (currentUser) {
-
-    await supabase
-      .from("profiles")
-      .update({
-        language: language
-      })
-      .eq(
-        "id",
-        currentUser.id
-      );
-
-  }
-
-
-  updateHeader();
-
-
-  if (currentPage) {
-
-    await show(
-      currentPage
-    );
-
-  }
-
-}
-
-
-// ============================================================
-// SHOW PAGE
-// ============================================================
-
-async function show(page) {
-
-  if (!currentProfile) {
-
-    return;
-
-  }
-
-
-  // Employees can ONLY access POS
-
-  if (
-    currentProfile.role ===
-      "employee" &&
-    page !== "pos"
-  ) {
-
+  if (!isOwner() &&
+      !["pos", "sales"].includes(page)) {
     page = "pos";
-
   }
 
+  currentPage = page;
 
-  currentPage =
-    page;
+  document.querySelectorAll(".sidebar-menu button")
+    .forEach(button => {
+      button.classList.toggle(
+        "active",
+        button.dataset.page === page
+      );
+    });
 
+  const titles = {
+    dashboard: "Dashboard",
+    pos: "POS",
+    sales: "Sales History",
+    products: "Products",
+    categories: "Categories",
+    expenses: "Expenses",
+    reports: "Reports",
+    employees: "Employees",
+    audit: "Audit Logs",
+    settings: "Settings"
+  };
 
-  const title =
-    document.getElementById(
-      "title"
-    );
+  $("pageTitle").textContent = titles[page] || "අඹ සිසිල";
 
+  $("pageContent").innerHTML =
+    '<div class="loading-message">Loading...</div>';
 
-  if (title) {
+  try {
+    switch (page) {
+      case "dashboard":
+        await renderDashboard();
+        break;
 
-    const titles = {
+      case "pos":
+        await renderPOS();
+        break;
 
-      dashboard:
-        t("dashboard"),
+      case "sales":
+        await renderSales();
+        break;
 
-      pos:
-        t("pos"),
+      case "products":
+        await renderProducts();
+        break;
 
-      products:
-        t("products"),
+      case "categories":
+        await renderCategories();
+        break;
 
-      stock:
-        t("stock"),
+      case "expenses":
+        await renderExpenses();
+        break;
 
-      expenses:
-        t("expenses"),
+      case "reports":
+        await renderReports();
+        break;
 
-      reports:
-        t("reports"),
+      case "employees":
+        await renderEmployees();
+        break;
 
-      employees:
-        t("employees"),
+      case "audit":
+        await renderAuditLogs();
+        break;
 
-      settings:
-        t("settings")
+      case "settings":
+        renderSettings();
+        break;
 
-    };
+      default:
+        await renderPOS();
+    }
 
+  } catch (error) {
+    console.error(error);
 
-    title.textContent =
-      titles[page] ||
-      "අඹ සිසිල";
-
+    $("pageContent").innerHTML =
+      `<div class="alert alert-error">
+        ${escapeHTML(error.message || "Page loading failed.")}
+      </div>`;
   }
-
-
-  document
-    .querySelectorAll(
-      ".nav-btn"
-    )
-    .forEach(
-      button => {
-
-        button.classList.remove(
-          "active"
-        );
-
-      }
-    );
-
-
-  const activeButton =
-    document.querySelector(
-      `[data-page="${page}"]`
-    );
-
-
-  if (activeButton) {
-
-    activeButton.classList.add(
-      "active"
-    );
-
-  }
-
-
-  if (page === "dashboard") {
-
-    await dashboard();
-
-    return;
-
-  }
-
-
-  if (page === "pos") {
-
-    await posPage();
-
-    return;
-
-  }
-
-
-  if (page === "products") {
-
-    await productsPage();
-
-    return;
-
-  }
-
-
-  if (page === "stock") {
-
-    await stockPage();
-
-    return;
-
-  }
-
-
-  if (page === "expenses") {
-
-    await expensesPage();
-
-    return;
-
-  }
-
-
-  if (page === "reports") {
-
-    await reportsPage();
-
-    return;
-
-  }
-
-
-  if (page === "employees") {
-
-    await employeesPage();
-
-    return;
-
-  }
-
-
-  if (page === "settings") {
-
-    await settingsPage();
-
-    return;
-
-  }
-
 }
 
+/* ================= DASHBOARD ================= */
 
-// ============================================================
-// DASHBOARD
-// ============================================================
+async function renderDashboard() {
+  const start = today();
 
-async function dashboard() {
+  const { data: sales, error: salesError } = await db
+    .from("sales")
+    .select("id, receipt_number, total, payment_method, created_at")
+    .eq("status", "completed")
+    .gte("created_at", start + "T00:00:00")
+    .lte("created_at", start + "T23:59:59.999")
+    .order("created_at", { ascending: false });
 
-  const app =
-    document.getElementById(
-      "app"
-    );
+  if (salesError) throw salesError;
 
+  const { count: productCount, error: productError } = await db
+    .from("products")
+    .select("*", { count: "exact", head: true })
+    .eq("active", true);
 
-  if (!app) return;
+  if (productError) throw productError;
 
-
-  // ----------------------------------------------------------
-  // Sales
-  // ----------------------------------------------------------
-
-  const {
-    data: sales,
-    error: salesError
-  } =
-    await supabase
-      .from("sales")
-      .select(
-        "id, total, payment_method, created_at"
-      )
-      .order(
-        "created_at",
-        {
-          ascending: false
-        }
-      );
-
-
-  if (salesError) {
-
-    console.error(
-      "Dashboard sales error:",
-      salesError
-    );
-
-  }
-
-
-  const saleRows =
-    sales || [];
-
-
-  const totalSales =
-    saleRows.reduce(
-      (
-        sum,
-        sale
-      ) =>
-        sum +
-        Number(
-          sale.total || 0
-        ),
-      0
-    );
-
-
-  const today =
-    new Date();
-
-
-  today.setHours(
-    0,
-    0,
-    0,
-    0
+  const totalSales = (sales || []).reduce(
+    (sum, sale) => sum + Number(sale.total), 0
   );
 
+  const cashSales = sales
+    .filter(s => s.payment_method === "cash")
+    .reduce((sum, s) => sum + Number(s.total), 0);
 
-  const todaySales =
-    saleRows
-      .filter(
-        sale => {
+  const cardSales = sales
+    .filter(s => s.payment_method === "card")
+    .reduce((sum, s) => sum + Number(s.total), 0);
 
-          const d =
-            new Date(
-              sale.created_at
-            );
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>${text("අද විකුණුම් සාරාංශය", "Today's Sales Summary")}</h2>
+      <span>${today()}</span>
+    </div>
 
-          return d >= today;
+    <div class="stats-grid">
 
-        }
-      )
-      .reduce(
-        (
-          sum,
-          sale
-        ) =>
-          sum +
-          Number(
-            sale.total || 0
-          ),
-        0
-      );
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-label">Today's Sales</div>
+        <div class="stat-value">${money(totalSales)}</div>
+      </div>
 
+      <div class="stat-card">
+        <div class="stat-icon">🧾</div>
+        <div class="stat-label">Completed Orders</div>
+        <div class="stat-value">${sales.length}</div>
+      </div>
 
-  // ----------------------------------------------------------
-  // Products
-  // ----------------------------------------------------------
+      <div class="stat-card">
+        <div class="stat-icon">📦</div>
+        <div class="stat-label">Active Products</div>
+        <div class="stat-value">${productCount || 0}</div>
+      </div>
 
-  const {
-    count: productCount,
-    error: productError
-  } =
-    await supabase
-      .from("products")
-      .select(
-        "id",
-        {
-          count: "exact",
-          head: true
-        }
-      )
-      .eq(
-        "active",
-        true
-      );
+      <div class="stat-card">
+        <div class="stat-icon">💳</div>
+        <div class="stat-label">Card Sales</div>
+        <div class="stat-value">${money(cardSales)}</div>
+      </div>
 
-
-  if (productError) {
-
-    console.error(
-      "Product count error:",
-      productError
-    );
-
-  }
-
-
-  // ----------------------------------------------------------
-  // Dashboard
-  // ----------------------------------------------------------
-
-  app.innerHTML = `
+    </div>
 
     <div class="dashboard-grid">
 
-      <div class="stat-card">
-
-        <div class="stat-title">
-          ${t("totalSales")}
+      <div class="card">
+        <h3 class="card-title">Recent Sales</h3>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Receipt</th>
+                <th>Time</th>
+                <th>Payment</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${sales.slice(0, 8).map(s => `
+                <tr>
+                  <td>#${s.receipt_number}</td>
+                  <td>${new Date(s.created_at).toLocaleTimeString()}</td>
+                  <td>${escapeHTML(s.payment_method)}</td>
+                  <td>${money(s.total)}</td>
+                </tr>
+              `).join("") || `
+                <tr><td colspan="4">No sales today.</td></tr>
+              `}
+            </tbody>
+          </table>
         </div>
-
-        <div class="stat-value">
-          ${money(totalSales)}
-        </div>
-
       </div>
 
-
-      <div class="stat-card">
-
-        <div class="stat-title">
-          ${t("todaySales")}
-        </div>
-
-        <div class="stat-value">
-          ${money(todaySales)}
-        </div>
-
-      </div>
-
-
-      <div class="stat-card">
-
-        <div class="stat-title">
-          ${t("totalOrders")}
-        </div>
-
-        <div class="stat-value">
-          ${saleRows.length}
-        </div>
-
-      </div>
-
-
-      <div class="stat-card">
-
-        <div class="stat-title">
-          ${t("productsCount")}
-        </div>
-
-        <div class="stat-value">
-          ${productCount || 0}
-        </div>
-
+      <div class="card">
+        <h3 class="card-title">Payment Summary</h3>
+        <p>Cash Sales: <strong>${money(cashSales)}</strong></p>
+        <br>
+        <p>Card Sales: <strong>${money(cardSales)}</strong></p>
+        <br>
+        <p>Total Sales: <strong>${money(totalSales)}</strong></p>
+        <br>
+        <button class="btn btn-primary" data-page="sales">
+          View Sales History
+        </button>
       </div>
 
     </div>
-
-
-    <div class="card">
-
-      <h2>
-        ${t("recentSales")}
-      </h2>
-
-
-      ${
-        saleRows.length === 0
-
-          ? `<p>${t("noData")}</p>`
-
-          : `
-
-            <div class="table-wrap">
-
-              <table>
-
-                <thead>
-
-                  <tr>
-
-                    <th>
-                      Date
-                    </th>
-
-                    <th>
-                      Payment
-                    </th>
-
-                    <th>
-                      Total
-                    </th>
-
-                  </tr>
-
-                </thead>
-
-
-                <tbody>
-
-                  ${
-                    saleRows
-                      .slice(
-                        0,
-                        10
-                      )
-                      .map(
-                        sale => `
-
-                          <tr>
-
-                            <td>
-                              ${formatDate(
-                                sale.created_at
-                              )}
-                            </td>
-
-                            <td>
-                              ${escapeHTML(
-                                sale.payment_method
-                              )}
-                            </td>
-
-                            <td>
-                              ${money(
-                                sale.total
-                              )}
-                            </td>
-
-                          </tr>
-
-                        `
-                      )
-                      .join("")
-                  }
-
-                </tbody>
-
-              </table>
-
-            </div>
-
-          `
-      }
-
-    </div>
-
   `;
-
 }
 
-
-// ============================================================
-// POS STATE
-// ============================================================
-
-let posProducts = [];
-
-let posCart = [];
-
-let selectedPaymentMethod =
-  "cash";
-
-let customerPaid = 0;
-
-
-// ============================================================
-// LOAD POS PRODUCTS
-// ============================================================
-
-async function loadPOSProducts() {
-
-  const {
-    data,
-    error
-  } =
-    await supabase
-      .from("products")
-      .select(`
-        id,
-        name_si,
-        name_en,
-        selling_price,
-        active
-      `)
-      .eq(
-        "active",
-        true
-      )
-      .order(
-        "name_si",
-        {
-          ascending: true
-        }
-      );
-
-
-  if (error) {
-
-    console.error(
-      "POS products error:",
-      error
-    );
-
-    return;
-
-  }
-
-
-  posProducts =
-    data || [];
-
-}
-
-
-// ============================================================
-// POS PAGE
-// ============================================================
-
-async function posPage() {
-
-  await loadPOSProducts();
-
-  renderPOS();
-
-}
-
-
-// ============================================================
-// RENDER POS
-// ============================================================
-
-function renderPOS() {
-
-  const app =
-    document.getElementById(
-      "app"
-    );
-
-
-  if (!app) return;
-
-
-  let productHTML = "";
-
-
-  if (
-    posProducts.length === 0
-  ) {
-
-    productHTML = `
-      <div class="empty-state">
-        ${t("productsEmpty")}
-      </div>
-    `;
-
-  } else {
-
-    productHTML =
-      posProducts
-        .map(
-          product => {
-
-            const productName =
-              language === "en"
-                ? (
-                    product.name_en ||
-                    product.name_si
-                  )
-                : (
-                    product.name_si ||
-                    product.name_en
-                  );
-
-
-            return `
-
-              <button
-                class="pos-product"
-                onclick="addToPOSCart('${product.id}')"
-              >
-
-                <div class="pos-product-name">
-
-                  ${escapeHTML(
-                    productName
-                  )}
-
-                </div>
-
-
-                <div class="pos-product-price">
-
-                  ${money(
-                    product.selling_price
-                  )}
-
-                </div>
-
-              </button>
-
-            `;
-
-          }
-        )
-        .join("");
-
-  }
-
-
-  // ----------------------------------------------------------
-  // CART
-  // ----------------------------------------------------------
-
-  let cartHTML = "";
-
-
-  if (
-    posCart.length === 0
-  ) {
-
-    cartHTML = `
-      <div class="empty-state">
-        ${t("cartEmpty")}
-      </div>
-    `;
-
-  } else {
-
-    cartHTML =
-      posCart
-        .map(
-          (
-            item,
-            index
-          ) => {
-
-            const productName =
-              language === "en"
-                ? (
-                    item.name_en ||
-                    item.name_si
-                  )
-                : (
-                    item.name_si ||
-                    item.name_en
-                  );
-
-
-            const subtotal =
-              Number(
-                item.selling_price
-              ) *
-              Number(
-                item.quantity
-              );
-
-
-            return `
-
-              <div class="pos-cart-item">
-
-                <div class="pos-cart-info">
-
-                  <strong>
-
-                    ${escapeHTML(
-                      productName
-                    )}
-
-                  </strong>
-
-
-                  <small>
-
-                    ${money(
-                      item.selling_price
-                    )}
-                    ×
-                    ${item.quantity}
-
-                  </small>
-
-                </div>
-
-
-                <div class="pos-cart-controls">
-
-                  <button
-                    onclick="changePOSQty(${index}, -1)"
-                  >
-                    −
-                  </button>
-
-
-                  <strong>
-                    ${item.quantity}
-                  </strong>
-
-
-                  <button
-                    onclick="changePOSQty(${index}, 1)"
-                  >
-                    +
-                  </button>
-
-
-                  <button
-                    class="pos-remove"
-                    onclick="removePOSItem(${index})"
-                  >
-                    ×
-                  </button>
-
-                </div>
-
-
-                <strong>
-
-                  ${money(
-                    subtotal
-                  )}
-
-                </strong>
-
-              </div>
-
-            `;
-
-          }
-        )
-        .join("");
-
-  }
-
-
-  // ----------------------------------------------------------
-  // TOTAL
-  // ----------------------------------------------------------
-
-  const total =
-    getPOSCartTotal();
-
-
-  const paid =
-    Number(
-      customerPaid
-    ) || 0;
-
-
-  const change =
-    paid >= total
-      ? paid - total
-      : 0;
-
-
-  const remaining =
-    paid < total
-      ? total - paid
-      : 0;
-
-
-  // ----------------------------------------------------------
-  // CASH
-  // ----------------------------------------------------------
-
-  let cashHTML = "";
-
-
-  if (
-    selectedPaymentMethod ===
-    "cash"
-  ) {
-
-    cashHTML = `
-
-      <div
-        style="
-          margin-top:15px;
-        "
-      >
-
-        <div class="payment-title">
-
-          ${t("customerGave")}
-
-        </div>
-
-
-        <input
-          id="customerPaidInput"
-          type="number"
-          min="0"
-          step="0.01"
-          value="${customerPaid || ""}"
-          placeholder="0.00"
-          oninput="updateCustomerPaid(this.value)"
-          style="
-            width:100%;
-            box-sizing:border-box;
-            padding:12px;
-            border:1px solid #ccd6d0;
-            border-radius:8px;
-            font-size:18px;
-          "
-        />
-
-
-        ${
-          paid >= total &&
-          total > 0
-
-            ? `
-
-              <div
-                style="
-                  margin-top:10px;
-                  padding:10px;
-                  background:#e9f5ed;
-                  border-radius:8px;
-                  color:#176542;
-                "
-              >
-
-                <strong>
-
-                  ${t("change")}:
-                  ${money(change)}
-
-                </strong>
-
-              </div>
-
-            `
-
-            : ""
-        }
-
-
-        ${
-          paid < total &&
-          paid > 0
-
-            ? `
-
-              <div
-                style="
-                  margin-top:10px;
-                  padding:10px;
-                  background:#fff3cd;
-                  border-radius:8px;
-                  color:#7a5b00;
-                "
-              >
-
-                <strong>
-
-                  ${t("remaining")}:
-                  ${money(remaining)}
-
-                </strong>
-
-              </div>
-
-            `
-
-            : ""
-        }
-
-      </div>
-
-    `;
-
-  }
-
-
-  // ----------------------------------------------------------
-  // POS UI
-  // ----------------------------------------------------------
-
-  app.innerHTML = `
+/* ================= POS ================= */
+
+async function renderPOS() {
+  const { data: categories, error: categoryError } = await db
+    .from("categories")
+    .select("*")
+    .eq("active", true)
+    .order("name_en");
+
+  if (categoryError) throw categoryError;
+
+  const { data: products, error: productError } = await db
+    .from("products")
+    .select("*")
+    .eq("active", true)
+    .order("name_en");
+
+  if (productError) throw productError;
+
+  window.posProducts = products || [];
+  window.posCategories = categories || [];
+
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>Point of Sale</h2>
+      <span>${escapeHTML(currentProfile.full_name || "")}</span>
+    </div>
 
     <div class="pos-layout">
 
+      <div>
+        <div class="pos-categories">
+          <button class="pos-category-btn active"
+            data-category="all">All</button>
 
-      <div class="card">
-
-        <div class="pos-panel-header">
-
-          <h2>
-            ${t("products")}
-          </h2>
-
+          ${(categories || []).map(c => `
+            <button class="pos-category-btn"
+              data-category="${c.id}">
+              ${escapeHTML(
+                currentLanguage === "si" ? c.name_si : c.name_en
+              )}
+            </button>
+          `).join("")}
         </div>
 
-
-        <div class="pos-product-grid">
-
-          ${productHTML}
-
+        <div id="posProducts" class="pos-products">
+          ${renderProductCards(products || [])}
         </div>
-
       </div>
 
+      <div class="card pos-cart">
+        <h3 class="card-title">🛒 Current Bill</h3>
 
-      <div class="card">
+        <div id="cartItems"></div>
 
-        <div class="pos-panel-header">
-
-          <h2>
-            ${t("currentSale")}
-          </h2>
-
-        </div>
-
-
-        <div class="pos-cart-list">
-
-          ${cartHTML}
-
-        </div>
-
-
-        <div class="pos-summary">
-
-
-          <div class="pos-total-row">
-
-            <strong>
-              ${t("total")}
-            </strong>
-
-            <strong>
-              ${money(total)}
-            </strong>
-
-          </div>
-
-
-          <div class="payment-title">
-
-            ${t("paymentMethod")}
-
-          </div>
-
-
-          <div class="payment-buttons">
-
-            <button
-              class="${
-                selectedPaymentMethod === "cash"
-                  ? "payment-active"
-                  : ""
-              }"
-              onclick="selectPOSPayment('cash')"
-            >
-              ${t("cash")}
-            </button>
-
-
-            <button
-              class="${
-                selectedPaymentMethod === "card"
-                  ? "payment-active"
-                  : ""
-              }"
-              onclick="selectPOSPayment('card')"
-            >
-              ${t("card")}
-            </button>
-
-          </div>
-
-
-          ${cashHTML}
-
-
-          <button
-            class="primary-btn pos-complete-btn"
-            onclick="completePOSSale()"
-            ${
-              posCart.length === 0 ||
-              (
-                selectedPaymentMethod === "cash" &&
-                Number(customerPaid) < total
-              )
-                ? "disabled"
-                : ""
-            }
+        <div class="form-field" style="margin-top:15px">
+          <label>Discount (Rs.)</label>
+          <input
+            id="billDiscount"
+            type="number"
+            min="0"
+            step="0.01"
+            value="0"
           >
-            ${t("completeSale")}
-          </button>
-
-
-          <button
-            class="secondary-btn pos-clear-btn"
-            onclick="clearPOSCart()"
-            ${
-              posCart.length === 0
-                ? "disabled"
-                : ""
-            }
-          >
-            ${t("clearBill")}
-          </button>
-
-
         </div>
+
+        <div class="cart-summary">
+          <div class="cart-summary-row">
+            <span>Subtotal</span>
+            <strong id="cartSubtotal">Rs. 0.00</strong>
+          </div>
+
+          <div class="cart-summary-row">
+            <span>Discount</span>
+            <strong id="cartDiscount">Rs. 0.00</strong>
+          </div>
+
+          <div class="cart-summary-row cart-total">
+            <span>Total</span>
+            <strong id="cartTotal">Rs. 0.00</strong>
+          </div>
+        </div>
+
+        <div class="pos-payment-options">
+          <button class="payment-option active"
+            data-payment="cash">💵 Cash</button>
+
+          <button class="payment-option"
+            data-payment="card">💳 Card</button>
+        </div>
+
+        <button id="completeSaleButton"
+          class="complete-sale-btn">
+          COMPLETE SALE
+        </button>
+
+        <button id="clearCartButton"
+          class="btn btn-secondary"
+          style="width:100%;margin-top:10px">
+          Clear Bill
+        </button>
 
       </div>
-
     </div>
-
   `;
 
+  cart = [];
+  selectedCategory = "all";
+  selectedPaymentMethod = "cash";
+
+  updateCart();
 }
 
+function renderProductCards(products) {
+  if (!products.length) {
+    return `<div class="empty-state">No active products found.</div>`;
+  }
 
-// ============================================================
-// ADD TO CART
-// ============================================================
+  return products.map(p => `
+    <button class="pos-product"
+      data-add-product="${p.id}"
+      type="button">
 
-function addToPOSCart(productId) {
+      <h4>${escapeHTML(
+        currentLanguage === "si" ? p.name_si : p.name_en
+      )}</h4>
 
-  const product =
-    posProducts.find(
-      p => p.id === productId
-    );
+      <p>${money(p.selling_price)}</p>
 
+    </button>
+  `).join("");
+}
 
+function addToCart(productId) {
+  const product = window.posProducts.find(p => p.id === productId);
   if (!product) return;
 
-
-  const existing =
-    posCart.find(
-      item =>
-        item.product_id === productId
-    );
-
+  const existing = cart.find(item => item.product_id === productId);
 
   if (existing) {
-
     existing.quantity += 1;
-
   } else {
-
-    posCart.push({
-
-      product_id:
-        product.id,
-
-      name_si:
-        product.name_si,
-
-      name_en:
-        product.name_en,
-
-      selling_price:
-        Number(
-          product.selling_price
-        ),
-
+    cart.push({
+      product_id: product.id,
+      name_si: product.name_si,
+      name_en: product.name_en,
+      unit_price: Number(product.selling_price),
       quantity: 1
+    });
+  }
 
+  updateCart();
+}
+
+function updateCart() {
+  const container = $("cartItems");
+  if (!container) return;
+
+  container.innerHTML = cart.length
+    ? cart.map(item => `
+      <div class="cart-item">
+
+        <div style="flex:1">
+          <strong>${escapeHTML(
+            currentLanguage === "si" ? item.name_si : item.name_en
+          )}</strong>
+
+          <div>${money(item.unit_price)} × ${item.quantity}</div>
+        </div>
+
+        <div class="cart-controls">
+          <button data-cart-action="minus"
+            data-product-id="${item.product_id}">−</button>
+
+          <strong>${item.quantity}</strong>
+
+          <button data-cart-action="plus"
+            data-product-id="${item.product_id}">+</button>
+
+          <button data-cart-action="remove"
+            data-product-id="${item.product_id}">×</button>
+        </div>
+
+      </div>
+    `).join("")
+    : `<div class="empty-state">Cart is empty.</div>`;
+
+  const subtotal = cart.reduce(
+    (sum, item) => sum + item.unit_price * item.quantity, 0
+  );
+
+  const discountInput = $("billDiscount");
+  const discount = Math.max(0, Number(discountInput?.value || 0));
+  const total = Math.max(0, subtotal - discount);
+
+  if ($("cartSubtotal")) $("cartSubtotal").textContent = money(subtotal);
+  if ($("cartDiscount")) $("cartDiscount").textContent = money(discount);
+  if ($("cartTotal")) $("cartTotal").textContent = money(total);
+
+  const completeButton = $("completeSaleButton");
+  if (completeButton) {
+    completeButton.disabled = cart.length === 0 || discount > subtotal;
+  }
+}
+
+function changeCart(productId, action) {
+  const item = cart.find(i => i.product_id === productId);
+  if (!item) return;
+
+  if (action === "plus") item.quantity += 1;
+  if (action === "minus") item.quantity -= 1;
+  if (action === "remove" || item.quantity <= 0) {
+    cart = cart.filter(i => i.product_id !== productId);
+  }
+
+  updateCart();
+}
+
+function setPaymentMethod(method) {
+  selectedPaymentMethod = method;
+
+  document.querySelectorAll(".payment-option").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.payment === method
+    );
+  });
+}
+
+async function completeSale() {
+  if (!cart.length) {
+    notify("Cart එක හිස්.", "error");
+    return;
+  }
+
+  const subtotal = cart.reduce(
+    (sum, item) => sum + item.unit_price * item.quantity, 0
+  );
+
+  const discount = Number($("billDiscount")?.value || 0);
+
+  if (!Number.isFinite(discount) ||
+      discount < 0 ||
+      discount > subtotal) {
+    notify("Discount එක පරීක්ෂා කරන්න.", "error");
+    return;
+  }
+
+  const button = $("completeSaleButton");
+  button.disabled = true;
+  button.textContent = "Processing...";
+
+  try {
+    const items = cart.map(item => ({
+      product_id: item.product_id,
+      quantity: item.quantity
+    }));
+
+    const { data, error } = await db.rpc("create_pos_sale_v2", {
+      p_items: items,
+      p_payment_method: selectedPaymentMethod,
+      p_discount: discount,
+      p_notes: null
     });
 
-  }
+    if (error) throw error;
 
+    const result = Array.isArray(data) ? data[0] : data;
 
-  renderPOS();
-
-}
-
-
-// ============================================================
-// CHANGE QUANTITY
-// ============================================================
-
-function changePOSQty(
-  index,
-  amount
-) {
-
-  if (!posCart[index]) return;
-
-
-  posCart[index].quantity +=
-    amount;
-
-
-  if (
-    posCart[index].quantity <= 0
-  ) {
-
-    posCart.splice(
-      index,
-      1
-    );
-
-  }
-
-
-  renderPOS();
-
-}
-
-
-// ============================================================
-// REMOVE ITEM
-// ============================================================
-
-function removePOSItem(index) {
-
-  if (!posCart[index]) return;
-
-
-  posCart.splice(
-    index,
-    1
-  );
-
-
-  renderPOS();
-
-}
-
-
-// ============================================================
-// GET TOTAL
-// ============================================================
-
-function getPOSCartTotal() {
-
-  return posCart.reduce(
-    (
-      total,
-      item
-    ) => {
-
-      return total +
-        (
-          Number(
-            item.selling_price
-          ) *
-          Number(
-            item.quantity
-          )
-        );
-
-    },
-    0
-  );
-
-}
-
-
-// ============================================================
-// SELECT PAYMENT
-// ============================================================
-
-function selectPOSPayment(method) {
-
-  selectedPaymentMethod =
-    method;
-
-
-  if (
-    method === "card"
-  ) {
-
-    customerPaid = 0;
-
-  }
-
-
-  renderPOS();
-
-}
-
-
-// ============================================================
-// CUSTOMER PAID
-// ============================================================
-
-function updateCustomerPaid(value) {
-
-  customerPaid =
-    Number(value) || 0;
-
-
-  renderPOS();
-
-
-  setTimeout(
-    () => {
-
-      const input =
-        document.getElementById(
-          "customerPaidInput"
-        );
-
-
-      if (input) {
-
-        input.focus();
-
-        try {
-
-          input.setSelectionRange(
-            input.value.length,
-            input.value.length
-          );
-
-        } catch (e) {}
-
-      }
-
-    },
-    0
-  );
-
-}
-
-
-// ============================================================
-// CLEAR CART
-// ============================================================
-
-function clearPOSCart() {
-
-  posCart = [];
-
-  customerPaid = 0;
-
-  selectedPaymentMethod =
-    "cash";
-
-
-  renderPOS();
-
-}
-
-
-// ============================================================
-// COMPLETE SALE
-// ============================================================
-
-async function completePOSSale() {
-
-  if (
-    posCart.length === 0
-  ) {
-
-    alert(
-      t("cartEmptyError")
-    );
-
-    return;
-
-  }
-
-
-  const total =
-    getPOSCartTotal();
-
-
-  const paid =
-    Number(
-      customerPaid
-    ) || 0;
-
-
-  if (
-    selectedPaymentMethod === "cash" &&
-    paid < total
-  ) {
-
-    alert(
-      t("paymentNotEnough")
-    );
-
-    return;
-
-  }
-
-
-  if (!currentUser) {
-
-    alert(
-      t("loginAgain")
-    );
-
-    return;
-
-  }
-
-
-  try {
-
-    const saleItems =
-      posCart.map(
-        item => ({
-
-          product_id:
-            item.product_id,
-
-          quantity:
-            Number(
-              item.quantity
-            )
-
-        })
-      );
-
-
-    const {
-      data,
-      error
-    } =
-      await supabase.rpc(
-        "complete_pos_sale",
-        {
-
-          p_items:
-            saleItems,
-
-          p_payment_method:
-            selectedPaymentMethod,
-
-          p_employee_id:
-            currentUser.id
-
-        }
-      );
-
-
-    if (error) {
-
-      throw error;
-
+    if (!result?.sale_id) {
+      throw new Error("Sale record එක ලැබුණේ නැහැ.");
     }
 
+    const receiptItems = cart.map(item => ({ ...item }));
 
-    const change =
-      selectedPaymentMethod === "cash"
-        ? paid - total
-        : 0;
+    lastReceipt = {
+      receipt_number: result.receipt_number,
+      sale_id: result.sale_id,
+      subtotal: result.subtotal,
+      discount: result.discount,
+      total: result.total,
+      payment_method: selectedPaymentMethod,
+      employee_name: currentProfile.full_name || currentProfile.username,
+      created_at: new Date().toISOString(),
+      items: receiptItems
+    };
 
+    cart = [];
 
-    alert(
+    await showReceipt(lastReceipt);
 
-      t("saleCompleted") +
+    notify("Sale completed successfully!");
 
-      "\n\n" +
-
-      t("total") +
-      ": " +
-      money(total) +
-
-      "\n" +
-
-      t("change") +
-      ": " +
-      money(change)
-
-    );
-
-
-    console.log(
-      "Sale completed:",
-      data
-    );
-
-
-    posCart = [];
-
-    customerPaid = 0;
-
-    selectedPaymentMethod =
-      "cash";
-
-
-    await posPage();
-
+    await renderPOS();
 
   } catch (error) {
-
-    console.error(
-      "SALE ERROR:",
-      error
-    );
-
-
-    alert(
-
-      t("saleFailed") +
-
-      "\n\n" +
-
-      error.message
-
-    );
-
-
-    renderPOS();
-
+    showError(error, "Sale එක Save කරන්න බැරි වුණා.");
+    button.disabled = false;
+    button.textContent = "COMPLETE SALE";
   }
-
 }
 
+/* ================= RECEIPT PRINT ================= */
 
-// ============================================================
-// PRODUCTS PAGE
-// ============================================================
+async function showReceipt(receipt) {
+  const area = $("printArea");
 
-async function productsPage() {
+  area.innerHTML = `
+    <div style="max-width:320px;margin:auto;font-family:Arial,sans-serif">
 
-  const app =
-    document.getElementById(
-      "app"
-    );
-
-
-  if (!app) return;
-
-
-  if (
-    !currentProfile ||
-    currentProfile.role !== "owner"
-  ) {
-
-    app.innerHTML = `
-      <div class="card">
-        Access denied.
-      </div>
-    `;
-
-    return;
-
-  }
-
-
-  const {
-    data,
-    error
-  } =
-    await supabase
-      .from("products")
-      .select("*")
-      .order(
-        "created_at",
-        {
-          ascending: false
-        }
-      );
-
-
-  if (error) {
-
-    console.error(
-      "Products error:",
-      error
-    );
-
-
-    app.innerHTML = `
-
-      <div class="card">
-
-        Error loading products.
-
-        <br><br>
-
-        ${escapeHTML(
-          error.message
-        )}
-
+      <div style="text-align:center">
+        <h2>අඹ සිසිල</h2>
+        <p>Management System</p>
+        <p>Receipt</p>
       </div>
 
-    `;
-
-    return;
-
-  }
-
-
-  app.innerHTML = `
-
-    <div class="card">
-
-      <h2>
-        ${t("productsTitle")}
-      </h2>
-
-
-      <div class="table-wrap">
-
-        <table>
-
-          <thead>
-
-            <tr>
-
-              <th>
-                Sinhala
-              </th>
-
-              <th>
-                English
-              </th>
-
-              <th>
-                Price
-              </th>
-
-              <th>
-                Active
-              </th>
-
-            </tr>
-
-          </thead>
-
-
-          <tbody>
-
-            ${
-              (data || [])
-                .map(
-                  product => `
-
-                    <tr>
-
-                      <td>
-                        ${escapeHTML(
-                          product.name_si ||
-                          "-"
-                        )}
-                      </td>
-
-                      <td>
-                        ${escapeHTML(
-                          product.name_en ||
-                          "-"
-                        )}
-                      </td>
-
-                      <td>
-                        ${money(
-                          product.selling_price
-                        )}
-                      </td>
-
-                      <td>
-                        ${
-                          product.active
-                            ? "Yes"
-                            : "No"
-                        }
-                      </td>
-
-                    </tr>
-
-                  `
-                )
-                .join("")
-            }
-
-          </tbody>
-
-        </table>
-
-      </div>
-
-    </div>
-
-  `;
-
-}
-
-
-// ============================================================
-// STOCK PAGE
-// ============================================================
-
-async function stockPage() {
-
-  const app =
-    document.getElementById(
-      "app"
-    );
-
-
-  if (!app) return;
-
-
-  const {
-    data,
-    error
-  } =
-    await supabase
-      .from("ingredients")
-      .select("*")
-      .order(
-        "name",
-        {
-          ascending: true
-        }
-      );
-
-
-  if (error) {
-
-    console.error(error);
-
-
-    app.innerHTML = `
-
-      <div class="card">
-
-        Error loading stock.
-
-        <br><br>
-
-        ${escapeHTML(
-          error.message
-        )}
-
-      </div>
-
-    `;
-
-    return;
-
-  }
-
-
-  app.innerHTML = `
-
-    <div class="card">
-
-      <h2>
-        ${t("stockTitle")}
-      </h2>
-
-
-      <div class="table-wrap">
-
-        <table>
-
-          <thead>
-
-            <tr>
-
-              <th>
-                Ingredient
-              </th>
-
-              <th>
-                Unit
-              </th>
-
-              <th>
-                Current Stock
-              </th>
-
-              <th>
-                Minimum
-              </th>
-
-            </tr>
-
-          </thead>
-
-
-          <tbody>
-
-            ${
-              (data || [])
-                .map(
-                  item => `
-
-                    <tr>
-
-                      <td>
-                        ${escapeHTML(
-                          item.name
-                        )}
-                      </td>
-
-                      <td>
-                        ${escapeHTML(
-                          item.unit || "-"
-                        )}
-                      </td>
-
-                      <td>
-                        ${Number(
-                          item.current_stock || 0
-                        )}
-                      </td>
-
-                      <td>
-                        ${Number(
-                          item.min_stock || 0
-                        )}
-                      </td>
-
-                    </tr>
-
-                  `
-                )
-                .join("")
-            }
-
-          </tbody>
-
-        </table>
-
-      </div>
-
-    </div>
-
-  `;
-
-}
-
-
-// ============================================================
-// EXPENSES PAGE
-// ============================================================
-
-async function expensesPage() {
-
-  const app =
-    document.getElementById(
-      "app"
-    );
-
-
-  if (!app) return;
-
-
-  const {
-    data,
-    error
-  } =
-    await supabase
-      .from("expenses")
-      .select("*")
-      .order(
-        "created_at",
-        {
-          ascending: false
-        }
-      )
-      .limit(50);
-
-
-  if (error) {
-
-    console.error(error);
-
-
-    app.innerHTML = `
-
-      <div class="card">
-
-        Error loading expenses.
-
-        <br><br>
-
-        ${escapeHTML(
-          error.message
-        )}
-
-      </div>
-
-    `;
-
-    return;
-
-  }
-
-
-  app.innerHTML = `
-
-    <div class="card">
-
-      <h2>
-        ${t("expensesTitle")}
-      </h2>
-
-
-      <div class="table-wrap">
-
-        <table>
-
-          <thead>
-
-            <tr>
-
-              <th>
-                Date
-              </th>
-
-              <th>
-                Description
-              </th>
-
-              <th>
-                Amount
-              </th>
-
-            </tr>
-
-          </thead>
-
-
-          <tbody>
-
-            ${
-              (data || [])
-                .map(
-                  item => `
-
-                    <tr>
-
-                      <td>
-                        ${formatDate(
-                          item.created_at
-                        )}
-                      </td>
-
-                      <td>
-                        ${escapeHTML(
-                          item.description ||
-                          item.name ||
-                          "-"
-                        )}
-                      </td>
-
-                      <td>
-                        ${money(
-                          item.amount
-                        )}
-                      </td>
-
-                    </tr>
-
-                  `
-                )
-                .join("")
-            }
-
-          </tbody>
-
-        </table>
-
-      </div>
-
-    </div>
-
-  `;
-
-}
-
-
-// ============================================================
-// REPORTS PAGE
-// ============================================================
-
-async function reportsPage() {
-
-  const app =
-    document.getElementById(
-      "app"
-    );
-
-
-  if (!app) return;
-
-
-  const {
-    data,
-    error
-  } =
-    await supabase
-      .from("sales")
-      .select(
-        "id,total,payment_method,created_at"
-      )
-      .order(
-        "created_at",
-        {
-          ascending: false
-        }
-      );
-
-
-  if (error) {
-
-    console.error(error);
-
-
-    app.innerHTML = `
-
-      <div class="card">
-
-        Error loading reports.
-
-        <br><br>
-
-        ${escapeHTML(
-          error.message
-        )}
-
-      </div>
-
-    `;
-
-    return;
-
-  }
-
-
-  const sales =
-    data || [];
-
-
-  const total =
-    sales.reduce(
-      (
-        sum,
-        sale
-      ) =>
-        sum +
-        Number(
-          sale.total || 0
-        ),
-      0
-    );
-
-
-  app.innerHTML = `
-
-    <div class="dashboard-grid">
-
-      <div class="stat-card">
-
-        <div class="stat-title">
-          ${t("totalSales")}
+      <hr>
+
+      <p>Receipt No: #${escapeHTML(receipt.receipt_number)}</p>
+      <p>Date: ${new Date(receipt.created_at).toLocaleString()}</p>
+      <p>Cashier: ${escapeHTML(receipt.employee_name)}</p>
+
+      <hr>
+
+      ${receipt.items.map(item => `
+        <div style="display:flex;justify-content:space-between;margin:8px 0">
+          <span>
+            ${escapeHTML(
+              currentLanguage === "si" ? item.name_si : item.name_en
+            )}
+            × ${item.quantity}
+          </span>
+          <span>${money(item.unit_price * item.quantity)}</span>
         </div>
+      `).join("")}
 
-        <div class="stat-value">
-          ${money(total)}
-        </div>
+      <hr>
 
-      </div>
-
-
-      <div class="stat-card">
-
-        <div class="stat-title">
-          ${t("totalOrders")}
-        </div>
-
-        <div class="stat-value">
-          ${sales.length}
-        </div>
-
-      </div>
-
-    </div>
-
-
-    <div class="card">
-
-      <h2>
-        ${t("reportsTitle")}
-      </h2>
-
-
-      <div class="table-wrap">
-
-        <table>
-
-          <thead>
-
-            <tr>
-
-              <th>
-                Date
-              </th>
-
-              <th>
-                Payment
-              </th>
-
-              <th>
-                Total
-              </th>
-
-            </tr>
-
-          </thead>
-
-
-          <tbody>
-
-            ${
-              sales
-                .map(
-                  sale => `
-
-                    <tr>
-
-                      <td>
-                        ${formatDate(
-                          sale.created_at
-                        )}
-                      </td>
-
-                      <td>
-                        ${escapeHTML(
-                          sale.payment_method
-                        )}
-                      </td>
-
-                      <td>
-                        ${money(
-                          sale.total
-                        )}
-                      </td>
-
-                    </tr>
-
-                  `
-                )
-                .join("")
-            }
-
-          </tbody>
-
-        </table>
-
-      </div>
-
-    </div>
-
-  `;
-
-}
-
-
-// ============================================================
-// EMPLOYEES PAGE
-// ============================================================
-
-async function employeesPage() {
-
-  const app =
-    document.getElementById(
-      "app"
-    );
-
-
-  if (!app) return;
-
-
-  if (
-    !currentProfile ||
-    currentProfile.role !== "owner"
-  ) {
-
-    app.innerHTML = `
-
-      <div class="card">
-        Access denied.
-      </div>
-
-    `;
-
-    return;
-
-  }
-
-
-  const {
-    data,
-    error
-  } =
-    await supabase
-      .from("profiles")
-      .select(
-        "id, username, full_name, role, language"
-      )
-      .order(
-        "full_name",
-        {
-          ascending: true
-        }
-      );
-
-
-  if (error) {
-
-    console.error(error);
-
-
-    app.innerHTML = `
-
-      <div class="card">
-
-        Error loading employees.
-
-        <br><br>
-
-        ${escapeHTML(
-          error.message
-        )}
-
-      </div>
-
-    `;
-
-    return;
-
-  }
-
-
-  app.innerHTML = `
-
-    <div class="card">
-
-      <h2>
-        ${t("employeesTitle")}
-      </h2>
-
-
-      <div class="table-wrap">
-
-        <table>
-
-          <thead>
-
-            <tr>
-
-              <th>
-                Username
-              </th>
-
-              <th>
-                Name
-              </th>
-
-              <th>
-                Role
-              </th>
-
-            </tr>
-
-          </thead>
-
-
-          <tbody>
-
-            ${
-              (data || [])
-                .map(
-                  person => `
-
-                    <tr>
-
-                      <td>
-                        ${escapeHTML(
-                          person.username
-                        )}
-                      </td>
-
-                      <td>
-                        ${escapeHTML(
-                          person.full_name
-                        )}
-                      </td>
-
-                      <td>
-                        ${escapeHTML(
-                          person.role
-                        )}
-                      </td>
-
-                    </tr>
-
-                  `
-                )
-                .join("")
-            }
-
-          </tbody>
-
-        </table>
-
-      </div>
-
-    </div>
-
-  `;
-
-}
-
-
-// ============================================================
-// SETTINGS PAGE
-// ============================================================
-
-async function settingsPage() {
-
-  const app =
-    document.getElementById(
-      "app"
-    );
-
-
-  if (!app) return;
-
-
-  app.innerHTML = `
-
-    <div class="card">
-
-      <h2>
-        ${t("settingsTitle")}
-      </h2>
-
-
-      <p>
-        ${language === "si"
-          ? "භාෂාව"
-          : "Language"
-        }
+      <p style="display:flex;justify-content:space-between">
+        <span>Subtotal</span>
+        <strong>${money(receipt.subtotal)}</strong>
       </p>
 
+      <p style="display:flex;justify-content:space-between">
+        <span>Discount</span>
+        <strong>${money(receipt.discount)}</strong>
+      </p>
 
-      <div class="payment-buttons">
+      <h3 style="display:flex;justify-content:space-between">
+        <span>Total</span>
+        <span>${money(receipt.total)}</span>
+      </h3>
 
-        <button
-          class="${
-            language === "si"
-              ? "payment-active"
-              : ""
-          }"
-          onclick="setLang('si')"
-        >
-          සිංහල
-        </button>
+      <p>Payment: ${escapeHTML(receipt.payment_method)}</p>
 
+      <hr>
 
-        <button
-          class="${
-            language === "en"
-              ? "payment-active"
-              : ""
-          }"
-          onclick="setLang('en')"
-        >
-          English
-        </button>
+      <p style="text-align:center">Thank You! Come Again.</p>
 
+    </div>
+  `;
+
+  const printNow = confirm(
+    "Sale එක සාර්ථකයි! Receipt එක Print කරන්නද?"
+  );
+
+  if (printNow) window.print();
+}
+
+/* ================= SALES HISTORY ================= */
+
+async function renderSales() {
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>Sales History</h2>
+    </div>
+
+    <div class="filters">
+      <select id="salesDateFilter">
+        <option value="today">Today</option>
+        <option value="yesterday">Yesterday</option>
+        <option value="week">This Week</option>
+        <option value="month">This Month</option>
+        <option value="all">All Time</option>
+        <option value="custom">Custom Range</option>
+      </select>
+
+      <input type="date" id="salesFrom" class="hidden">
+      <input type="date" id="salesTo" class="hidden">
+
+      <button class="btn btn-primary" id="salesFilterButton">
+        Search
+      </button>
+    </div>
+
+    <div id="salesResults"></div>
+  `;
+
+  await loadSales();
+}
+
+function dateRange(filter, from, to) {
+  const now = new Date();
+  const start = new Date(now);
+  const end = new Date(now);
+
+  if (filter === "today") {
+    // Current day
+  } else if (filter === "yesterday") {
+    start.setDate(start.getDate() - 1);
+    end.setDate(end.getDate() - 1);
+  } else if (filter === "week") {
+    const day = (start.getDay() + 6) % 7;
+    start.setDate(start.getDate() - day);
+  } else if (filter === "month") {
+    start.setDate(1);
+  } else if (filter === "custom") {
+    if (!from || !to) throw new Error("Custom date range එක තෝරන්න.");
+    return {
+      start: from + "T00:00:00",
+      end: to + "T23:59:59.999"
+    };
+  } else {
+    return null;
+  }
+
+  return {
+    start: start.toISOString(),
+    end: end.toISOString()
+  };
+}
+
+async function loadSales() {
+  const filter = $("salesDateFilter")?.value || "today";
+
+  let range;
+
+  try {
+    range = dateRange(
+      filter,
+      $("salesFrom")?.value,
+      $("salesTo")?.value
+    );
+  } catch (error) {
+    notify(error.message, "error");
+    return;
+  }
+
+  let query = db
+    .from("sales")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(500);
+
+  if (range) {
+    query = query
+      .gte("created_at", range.start)
+      .lte("created_at", range.end);
+  }
+
+  const { data: sales, error } = await query;
+
+  if (error) throw error;
+
+  let filteredSales = sales || [];
+
+  if (isOwner()) {
+    const employeeFilter = $("salesEmployeeFilter")?.value;
+
+    if (employeeFilter) {
+      filteredSales = filteredSales.filter(
+        sale => sale.employee_id === employeeFilter
+      );
+    }
+  }
+
+  const results = $("salesResults");
+
+  results.innerHTML = `
+    <div class="card">
+      <div class="page-heading">
+        <h3>Sales: ${filteredSales.length}</h3>
+        <strong>
+          ${money(filteredSales
+            .filter(s => s.status === "completed")
+            .reduce((sum, s) => sum + Number(s.total), 0))}
+        </strong>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Receipt</th>
+              <th>Date</th>
+              <th>Employee ID</th>
+              <th>Payment</th>
+              <th>Status</th>
+              <th>Total</th>
+              <th>View</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${filteredSales.map(s => `
+              <tr>
+                <td>#${s.receipt_number}</td>
+                <td>${new Date(s.created_at).toLocaleString()}</td>
+                <td>${escapeHTML(s.employee_id || "-")}</td>
+                <td>${escapeHTML(s.payment_method)}</td>
+                <td>${escapeHTML(s.status)}</td>
+                <td>${money(s.total)}</td>
+                <td>
+                  <button class="btn btn-secondary"
+                    data-view-sale="${s.id}">
+                    View
+                  </button>
+                </td>
+              </tr>
+            `).join("") || `
+              <tr><td colspan="7">No sales found.</td></tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+async function viewSale(saleId) {
+  const { data: sale, error } = await db
+    .from("sales")
+    .select("*")
+    .eq("id", saleId)
+    .single();
+
+  if (error) throw error;
+
+  const { data: items, error: itemError } = await db
+    .from("sale_items")
+    .select("*")
+    .eq("sale_id", saleId);
+
+  if (itemError) throw itemError;
+
+  lastReceipt = {
+    ...sale,
+    employee_name: sale.employee_id || "Employee",
+    items: (items || []).map(item => ({
+      name_si: item.product_name_si,
+      name_en: item.product_name_en,
+      quantity: item.quantity,
+      unit_price: item.unit_price
+    }))
+  };
+
+  await showReceipt(lastReceipt);
+  notify("Receipt loaded. Print කරන්න අවශ්‍ය නම් නැවත Print තෝරන්න.");
+}
+
+/* ================= PRODUCTS ================= */
+
+async function renderProducts() {
+  if (!isOwner()) return;
+
+  const { data: products, error } = await db
+    .from("products")
+    .select("*, categories(name_si,name_en)")
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+
+  const { data: categories, error: categoryError } = await db
+    .from("categories")
+    .select("*")
+    .order("name_en");
+
+  if (categoryError) throw categoryError;
+
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>Product Management</h2>
+      <button class="btn btn-primary" id="addProductButton">
+        + Add Product
+      </button>
+    </div>
+
+    <div id="productFormArea"></div>
+
+    <div class="card">
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Name (SI)</th>
+              <th>Name (EN)</th>
+              <th>Category</th>
+              <th>Price</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${(products || []).map(p => `
+              <tr>
+                <td>${escapeHTML(p.name_si)}</td>
+                <td>${escapeHTML(p.name_en)}</td>
+                <td>${escapeHTML(
+                  currentLanguage === "si"
+                    ? p.categories?.name_si
+                    : p.categories?.name_en
+                )}</td>
+                <td>${money(p.selling_price)}</td>
+                <td class="${p.active ? "status-active" : "status-inactive"}">
+                  ${p.active ? "Active" : "Inactive"}
+                </td>
+                <td>
+                  <button class="btn btn-secondary"
+                    data-edit-product="${p.id}">
+                    Edit
+                  </button>
+                  <button class="btn ${p.active ? "btn-danger" : "btn-success"}"
+                    data-toggle-product="${p.id}"
+                    data-active="${p.active}">
+                    ${p.active ? "Deactivate" : "Activate"}
+                  </button>
+                </td>
+              </tr>
+            `).join("") || `
+              <tr><td colspan="6">No products found.</td></tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  window.allProducts = products || [];
+  window.allCategories = categories || [];
+}
+
+function showProductForm(product = null) {
+  const categories = window.allCategories || [];
+
+  $("productFormArea").innerHTML = `
+    <div class="card" style="margin-bottom:20px">
+      <h3 class="card-title">
+        ${product ? "Edit Product" : "Add New Product"}
+      </h3>
+
+      <form id="productForm">
+
+        <div class="form-grid">
+
+          <div class="form-field">
+            <label>Product Name (Sinhala)</label>
+            <input name="name_si" required
+              value="${escapeHTML(product?.name_si || "")}">
+          </div>
+
+          <div class="form-field">
+            <label>Product Name (English)</label>
+            <input name="name_en" required
+              value="${escapeHTML(product?.name_en || "")}">
+          </div>
+
+          <div class="form-field">
+            <label>Category</label>
+            <select name="category_id">
+              <option value="">Select Category</option>
+              ${categories.map(c => `
+                <option value="${c.id}"
+                  ${product?.category_id === c.id ? "selected" : ""}>
+                  ${escapeHTML(c.name_en)}
+                </option>
+              `).join("")}
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label>Selling Price (Rs.)</label>
+            <input name="selling_price" type="number"
+              min="0" step="0.01" required
+              value="${escapeHTML(product?.selling_price ?? "")}">
+          </div>
+
+        </div>
+
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">
+            Save Product
+          </button>
+          <button class="btn btn-secondary"
+            type="button" id="cancelProductForm">
+            Cancel
+          </button>
+        </div>
+
+      </form>
+    </div>
+  `;
+
+  $("productForm").onsubmit = async (event) => {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+
+    const payload = {
+      name_si: String(form.get("name_si")).trim(),
+      name_en: String(form.get("name_en")).trim(),
+      category_id: form.get("category_id") || null,
+      selling_price: Number(form.get("selling_price"))
+    };
+
+    if (!Number.isFinite(payload.selling_price) ||
+        payload.selling_price < 0) {
+      notify("Price එක නිවැරදිව ඇතුළත් කරන්න.", "error");
+      return;
+    }
+
+    try {
+      let result;
+
+      if (product) {
+        result = await db.from("products")
+          .update(payload)
+          .eq("id", product.id);
+      } else {
+        result = await db.from("products").insert(payload);
+      }
+
+      if (result.error) throw result.error;
+
+      notify("Product saved successfully.");
+      await renderProducts();
+
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  $("cancelProductForm").onclick = () => {
+    $("productFormArea").innerHTML = "";
+  };
+}
+
+async function toggleProduct(productId, active) {
+  const { error } = await db
+    .from("products")
+    .update({ active: !active })
+    .eq("id", productId);
+
+  if (error) throw error;
+
+  notify("Product status updated.");
+  await renderProducts();
+}
+
+/* ================= CATEGORIES ================= */
+
+async function renderCategories() {
+  if (!isOwner()) return;
+
+  const { data, error } = await db
+    .from("categories")
+    .select("*")
+    .order("name_en");
+
+  if (error) throw error;
+
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>Category Management</h2>
+    </div>
+
+    <div class="card" style="margin-bottom:20px">
+      <h3 class="card-title">Add Category</h3>
+
+      <form id="categoryForm">
+        <div class="form-grid">
+
+          <div class="form-field">
+            <label>Name (Sinhala)</label>
+            <input name="name_si" required>
+          </div>
+
+          <div class="form-field">
+            <label>Name (English)</label>
+            <input name="name_en" required>
+          </div>
+
+        </div>
+
+        <button class="btn btn-primary">Save Category</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Sinhala</th>
+              <th>English</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${(data || []).map(c => `
+              <tr>
+                <td>${escapeHTML(c.name_si)}</td>
+                <td>${escapeHTML(c.name_en)}</td>
+                <td>${c.active ? "Active" : "Inactive"}</td>
+                <td>
+                  <button class="btn btn-secondary"
+                    data-toggle-category="${c.id}"
+                    data-active="${c.active}">
+                    ${c.active ? "Deactivate" : "Activate"}
+                  </button>
+                </td>
+              </tr>
+            `).join("") || `
+              <tr><td colspan="4">No categories.</td></tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  $("categoryForm").onsubmit = async (event) => {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+
+    const { error } = await db.from("categories").insert({
+      name_si: String(form.get("name_si")).trim(),
+      name_en: String(form.get("name_en")).trim()
+    });
+
+    if (error) {
+      showError(error);
+      return;
+    }
+
+    notify("Category added.");
+    await renderCategories();
+  };
+}
+
+async function toggleCategory(id, active) {
+  const { error } = await db
+    .from("categories")
+    .update({ active: !active })
+    .eq("id", id);
+
+  if (error) throw error;
+
+  await renderCategories();
+  notify("Category updated.");
+}
+
+/* ================= EXPENSES ================= */
+
+async function renderExpenses() {
+  if (!isOwner()) return;
+
+  const { data: expenses, error } = await db
+    .from("expenses")
+    .select("*")
+    .order("expense_date", { ascending: false })
+    .limit(300);
+
+  if (error) throw error;
+
+  const total = (expenses || []).reduce(
+    (sum, e) => sum + Number(e.amount), 0
+  );
+
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>Expenses Management</h2>
+      <strong>Total: ${money(total)}</strong>
+    </div>
+
+    <div class="card" style="margin-bottom:20px">
+      <h3 class="card-title">Add Expense</h3>
+
+      <form id="expenseForm">
+
+        <div class="form-grid">
+
+          <div class="form-field">
+            <label>Expense Category</label>
+            <input name="category" required
+              placeholder="Electricity, Rent, Salary...">
+          </div>
+
+          <div class="form-field">
+            <label>Description</label>
+            <input name="description">
+          </div>
+
+          <div class="form-field">
+            <label>Amount (Rs.)</label>
+            <input name="amount" type="number"
+              min="0.01" step="0.01" required>
+          </div>
+
+          <div class="form-field">
+            <label>Payment Method</label>
+            <select name="payment_method">
+              <option value="cash">Cash</option>
+              <option value="card">Card</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label>Date</label>
+            <input name="expense_date" type="date"
+              value="${today()}" required>
+          </div>
+
+        </div>
+
+        <button class="btn btn-primary">Save Expense</button>
+
+      </form>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Expense History</h3>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Category</th>
+              <th>Description</th>
+              <th>Payment</th>
+              <th>Amount</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${(expenses || []).map(e => `
+              <tr>
+                <td>${escapeHTML(e.expense_date)}</td>
+                <td>${escapeHTML(e.category)}</td>
+                <td>${escapeHTML(e.description || "-")}</td>
+                <td>${escapeHTML(e.payment_method)}</td>
+                <td>${money(e.amount)}</td>
+              </tr>
+            `).join("") || `
+              <tr><td colspan="5">No expenses found.</td></tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  $("expenseForm").onsubmit = async (event) => {
+    event.preventDefault();
+
+    const form = new FormData(event.target);
+    const amount = Number(form.get("amount"));
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      notify("Invalid amount.", "error");
+      return;
+    }
+
+    const { error } = await db.from("expenses").insert({
+      category: String(form.get("category")).trim(),
+      description: String(form.get("description") || "").trim() || null,
+      amount,
+      payment_method: form.get("payment_method"),
+      expense_date: form.get("expense_date"),
+      created_by: currentUser.id
+    });
+
+    if (error) {
+      showError(error);
+      return;
+    }
+
+    notify("Expense saved.");
+    await renderExpenses();
+  };
+}
+
+/* ================= REPORTS ================= */
+
+async function renderReports() {
+  if (!isOwner()) return;
+
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>Business Reports</h2>
+    </div>
+
+    <div class="filters">
+      <select id="reportFilter">
+        <option value="today">Today</option>
+        <option value="yesterday">Yesterday</option>
+        <option value="week">This Week</option>
+        <option value="month">This Month</option>
+        <option value="all">All Time</option>
+        <option value="custom">Custom Range</option>
+      </select>
+
+      <input type="date" id="reportFrom" class="hidden">
+      <input type="date" id="reportTo" class="hidden">
+
+      <button class="btn btn-primary" id="reportSearch">
+        Generate Report
+      </button>
+    </div>
+
+    <div id="reportResults"></div>
+  `;
+
+  await loadReport();
+}
+
+async function loadReport() {
+  const filter = $("reportFilter").value;
+  let range;
+
+  try {
+    range = dateRange(
+      filter,
+      $("reportFrom").value,
+      $("reportTo").value
+    );
+  } catch (error) {
+    notify(error.message, "error");
+    return;
+  }
+
+  let salesQuery = db
+    .from("sales")
+    .select("id,total,status,payment_method,created_at")
+    .limit(2000);
+
+  let expenseQuery = db
+    .from("expenses")
+    .select("amount,expense_date")
+    .limit(2000);
+
+  if (range) {
+    salesQuery = salesQuery
+      .gte("created_at", range.start)
+      .lte("created_at", range.end);
+
+    expenseQuery = expenseQuery
+      .gte("expense_date", range.start.slice(0, 10))
+      .lte("expense_date", range.end.slice(0, 10));
+  }
+
+  const [salesResult, expenseResult] = await Promise.all([
+    salesQuery,
+    expenseQuery
+  ]);
+
+  if (salesResult.error) throw salesResult.error;
+  if (expenseResult.error) throw expenseResult.error;
+
+  const sales = (salesResult.data || []).filter(
+    s => s.status === "completed"
+  );
+
+  const expenses = expenseResult.data || [];
+
+  const salesTotal = sales.reduce(
+    (sum, s) => sum + Number(s.total), 0
+  );
+
+  const expenseTotal = expenses.reduce(
+    (sum, e) => sum + Number(e.amount), 0
+  );
+
+  const cash = sales
+    .filter(s => s.payment_method === "cash")
+    .reduce((sum, s) => sum + Number(s.total), 0);
+
+  const card = sales
+    .filter(s => s.payment_method === "card")
+    .reduce((sum, s) => sum + Number(s.total), 0);
+
+  const result = $("reportResults");
+
+  result.innerHTML = `
+    <div class="stats-grid">
+
+      <div class="stat-card">
+        <div class="stat-label">Total Sales</div>
+        <div class="stat-value">${money(salesTotal)}</div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-label">Total Expenses</div>
+        <div class="stat-value">${money(expenseTotal)}</div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-label">Sales - Expenses</div>
+        <div class="stat-value">${money(salesTotal - expenseTotal)}</div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-label">Completed Orders</div>
+        <div class="stat-value">${sales.length}</div>
       </div>
 
     </div>
 
+    <div class="card">
+      <h3 class="card-title">Payment Breakdown</h3>
+      <p>Cash Sales: <strong>${money(cash)}</strong></p>
+      <br>
+      <p>Card Sales: <strong>${money(card)}</strong></p>
+      <br>
+      <p>Expenses: <strong>${money(expenseTotal)}</strong></p>
+      <br>
+      <p>
+        Sales less Expenses:
+        <strong>${money(salesTotal - expenseTotal)}</strong>
+      </p>
+      <br>
+      <small>
+        Note: This is a basic operating surplus calculation,
+        not final accounting profit.
+      </small>
+    </div>
+  `;
+}
+
+/* ================= EMPLOYEES ================= */
+
+async function renderEmployees() {
+  if (!isOwner()) return;
+
+  const { data, error } = await db
+    .from("profiles")
+    .select("id,username,full_name,role,active,created_at")
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>Employee Management</h2>
+    </div>
+
+    <div class="alert alert-success">
+      Employee accounts are linked to Supabase Authentication.
+      New employee account creation will be connected through a
+      secure server-side Edge Function.
+    </div>
+
+    <div class="card">
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>Full Name</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Created</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${(data || []).map(p => `
+              <tr>
+                <td>${escapeHTML(p.username || "-")}</td>
+                <td>${escapeHTML(p.full_name || "-")}</td>
+                <td>${escapeHTML(p.role)}</td>
+                <td class="${p.active ? "status-active" : "status-inactive"}">
+                  ${p.active ? "Active" : "Inactive"}
+                </td>
+                <td>${new Date(p.created_at).toLocaleDateString()}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+/* ================= AUDIT LOGS ================= */
+
+async function renderAuditLogs() {
+  if (!isOwner()) return;
+
+  const { data, error } = await db
+    .from("audit_logs")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (error) throw error;
+
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>Audit Logs</h2>
+    </div>
+
+    <div class="card">
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>User ID</th>
+              <th>Action</th>
+              <th>Table</th>
+              <th>Record ID</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${(data || []).map(log => `
+              <tr>
+                <td>${new Date(log.created_at).toLocaleString()}</td>
+                <td>${escapeHTML(log.user_id || "-")}</td>
+                <td>${escapeHTML(log.action)}</td>
+                <td>${escapeHTML(log.table_name || "-")}</td>
+                <td>${escapeHTML(log.record_id || "-")}</td>
+                <td>${escapeHTML(JSON.stringify(log.details || {}))}</td>
+              </tr>
+            `).join("") || `
+              <tr><td colspan="6">No audit records found.</td></tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+/* ================= SETTINGS ================= */
+
+function renderSettings() {
+  if (!isOwner()) return;
+
+  $("pageContent").innerHTML = `
+    <div class="page-heading">
+      <h2>Settings</h2>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Language Settings</h3>
+
+      <div class="form-field">
+        <label>Application Language</label>
+
+        <select id="languageSetting">
+          <option value="si" ${currentLanguage === "si" ? "selected" : ""}>
+            සිංහල
+          </option>
+
+          <option value="en" ${currentLanguage === "en" ? "selected" : ""}>
+            English
+          </option>
+        </select>
+      </div>
+
+      <button class="btn btn-primary" id="saveLanguageButton">
+        Save Language
+      </button>
+
+      <p style="margin-top:15px;color:#7b8980;font-size:13px">
+        Language preference is currently saved in this browser.
+      </p>
+    </div>
   `;
 
+  $("saveLanguageButton").onclick = () => {
+    currentLanguage = $("languageSetting").value;
+    localStorage.setItem("amba_language", currentLanguage);
+    notify("Language preference saved.");
+    showPage(currentPage);
+  };
 }
 
+/* ================= EVENT HANDLERS ================= */
 
-// ============================================================
-// FORGOT PASSWORD
-// ============================================================
-
-async function forgotPassword(event) {
-
-  if (event) {
-
-    event.preventDefault();
-
-    event.stopPropagation();
-
+document.addEventListener("submit", event => {
+  if (event.target.id === "loginForm") {
+    loginUser(event);
   }
+});
 
+document.addEventListener("click", async event => {
+  const pageButton = event.target.closest("[data-page]");
 
-  const usernameInput =
-    document.getElementById(
-      "loginUsername"
-    );
-
-
-  const message =
-    document.getElementById(
-      "loginMessage"
-    );
-
-
-  const username =
-    usernameInput
-      ? usernameInput.value.trim()
-      : "";
-
-
-  if (!username) {
-
-    if (message) {
-
-      message.textContent =
-        "මුලින් Username එක ඇතුළත් කරන්න.";
-
-    }
-
+  if (pageButton) {
+    await showPage(pageButton.dataset.page);
     return;
-
   }
 
+  const addProduct = event.target.closest("[data-add-product]");
+  if (addProduct) {
+    addToCart(addProduct.dataset.addProduct);
+    return;
+  }
 
-  try {
+  const cartButton = event.target.closest("[data-cart-action]");
+  if (cartButton) {
+    changeCart(
+      cartButton.dataset.productId,
+      cartButton.dataset.cartAction
+    );
+    return;
+  }
 
-    const {
-      data: email,
-      error
-    } =
-      await supabase.rpc(
-        "get_login_email",
-        {
-          p_username:
-            username
-        }
-      );
+  const categoryButton = event.target.closest("[data-category]");
+  if (categoryButton) {
+    selectedCategory = categoryButton.dataset.category;
 
+    document.querySelectorAll(".pos-category-btn")
+      .forEach(b => b.classList.toggle("active", b === categoryButton));
 
-    if (error) {
-
-      throw error;
-
-    }
-
-
-    if (!email) {
-
-      throw new Error(
-        "Username not found."
-      );
-
-    }
-
-
-    const {
-      error: resetError
-    } =
-      await supabase.auth
-        .resetPasswordForEmail(
-          email,
-          {
-            redirectTo:
-              window.location.origin
-          }
+    const products = selectedCategory === "all"
+      ? window.posProducts
+      : window.posProducts.filter(
+          p => p.category_id === selectedCategory
         );
 
-
-    if (resetError) {
-
-      throw resetError;
-
-    }
-
-
-    alert(
-      "Password reset email එක යැව්වා."
-    );
-
-
-  } catch (error) {
-
-    console.error(
-      "Password reset error:",
-      error
-    );
-
-
-    if (message) {
-
-      message.textContent =
-        "Password reset කරන්න බැරි වුණා: " +
-        error.message;
-
-    }
-
+    $("posProducts").innerHTML = renderProductCards(products);
+    return;
   }
 
-}
+  const paymentButton = event.target.closest("[data-payment]");
+  if (paymentButton) {
+    setPaymentMethod(paymentButton.dataset.payment);
+    return;
+  }
 
+  if (event.target.closest("#completeSaleButton")) {
+    await completeSale();
+    return;
+  }
 
-// ============================================================
-// SESSION CHECK
-// ============================================================
+  if (event.target.closest("#clearCartButton")) {
+    cart = [];
+    if ($("billDiscount")) $("billDiscount").value = "0";
+    updateCart();
+    return;
+  }
 
-async function checkSession() {
+  if (event.target.closest("#addProductButton")) {
+    showProductForm();
+    return;
+  }
 
-  try {
-
-    const {
-      data,
-      error
-    } =
-      await supabase.auth.getSession();
-
-
-    if (error) {
-
-      throw error;
-
-    }
-
-
-    const session =
-      data.session;
-
-
-    if (!session) {
-
-      currentUser = null;
-
-      currentProfile = null;
-
-      showLogin();
-
-      return;
-
-    }
-
-
-    currentUser =
-      session.user;
-
-
-    await loadProfile();
-
-
-    if (!currentProfile) {
-
-      throw new Error(
-        "Profile not found."
-      );
-
-    }
-
-
-    showApp();
-
-    applyRolePermissions();
-
-    updateHeader();
-
-
-    if (
-      currentProfile.role ===
-      "employee"
-    ) {
-
-      await show("pos");
-
-    } else {
-
-      await show("dashboard");
-
-    }
-
-
-  } catch (error) {
-
-    console.error(
-      "SESSION ERROR:",
-      error
+  const editProduct = event.target.closest("[data-edit-product]");
+  if (editProduct) {
+    const product = window.allProducts.find(
+      p => p.id === editProduct.dataset.editProduct
     );
 
+    if (product) showProductForm(product);
+    return;
+  }
 
-    await supabase.auth.signOut();
+  const toggleProductButton = event.target.closest("[data-toggle-product]");
+  if (toggleProductButton) {
+    try {
+      await toggleProduct(
+        toggleProductButton.dataset.toggleProduct,
+        toggleProductButton.dataset.active === "true"
+      );
+    } catch (error) {
+      showError(error);
+    }
+    return;
+  }
 
+  const toggleCategoryButton = event.target.closest("[data-toggle-category]");
+  if (toggleCategoryButton) {
+    try {
+      await toggleCategory(
+        toggleCategoryButton.dataset.toggleCategory,
+        toggleCategoryButton.dataset.active === "true"
+      );
+    } catch (error) {
+      showError(error);
+    }
+    return;
+  }
 
+  const viewSaleButton = event.target.closest("[data-view-sale]");
+  if (viewSaleButton) {
+    try {
+      await viewSale(viewSaleButton.dataset.viewSale);
+    } catch (error) {
+      showError(error);
+    }
+    return;
+  }
+
+  if (event.target.closest("#salesFilterButton")) {
+    try {
+      await loadSales();
+    } catch (error) {
+      showError(error);
+    }
+    return;
+  }
+
+  if (event.target.closest("#reportSearch")) {
+    try {
+      await loadReport();
+    } catch (error) {
+      showError(error);
+    }
+  }
+});
+
+document.addEventListener("input", event => {
+  if (event.target.id === "billDiscount") {
+    updateCart();
+  }
+});
+
+document.addEventListener("change", event => {
+  if (event.target.id === "salesDateFilter") {
+    const custom = event.target.value === "custom";
+    $("salesFrom")?.classList.toggle("hidden", !custom);
+    $("salesTo")?.classList.toggle("hidden", !custom);
+  }
+
+  if (event.target.id === "reportFilter") {
+    const custom = event.target.value === "custom";
+    $("reportFrom")?.classList.toggle("hidden", !custom);
+    $("reportTo")?.classList.toggle("hidden", !custom);
+  }
+});
+
+$("sidebarToggle")?.addEventListener("click", () => {
+  $("sidebar")?.classList.toggle("open");
+});
+
+$("logoutButton")?.addEventListener("click", logoutUser);
+
+/* ================= AUTH STATE LISTENER ================= */
+
+db.auth.onAuthStateChange((event, session) => {
+  if (event === "SIGNED_OUT") {
     currentUser = null;
-
     currentProfile = null;
-
     showLogin();
+  }
+});
 
+/* ================= INITIALIZE ================= */
+
+async function initializeApp() {
+  if (SUPABASE_PUBLISHABLE_KEY.includes("PASTE_YOUR")) {
+    console.error("Please add your Supabase Publishable Key.");
+    if ($("loginMessage")) {
+      $("loginMessage").textContent =
+        "Supabase Publishable Key එක app.js එකට ඇතුළත් කරන්න.";
+    }
+    return;
   }
 
+  await checkExistingSession();
 }
 
-
-// ============================================================
-// AUTH STATE LISTENER
-// ============================================================
-
-supabase.auth.onAuthStateChange(
-  (
-    event,
-    session
-  ) => {
-
-    console.log(
-      "AUTH EVENT:",
-      event
-    );
-
-
-    if (
-      event === "SIGNED_OUT"
-    ) {
-
-      currentUser = null;
-
-      currentProfile = null;
-
-      showLogin();
-
-      return;
-
-    }
-
-
-    if (
-      event === "SIGNED_IN" &&
-      session
-    ) {
-
-      currentUser =
-        session.user;
-
-    }
-
-  }
-);
-
-
-// ============================================================
-// LOGIN FORM SUBMIT
-// ============================================================
-
-document.addEventListener(
-  "submit",
-  event => {
-
-    const form =
-      event.target;
-
-
-    if (
-      form &&
-      (
-        form.closest("#loginScreen") ||
-        form.id === "loginForm"
-      )
-    ) {
-
-      event.preventDefault();
-
-      loginUser(event);
-
-    }
-
-  }
-);
-
-
-// ============================================================
-// LOGIN BUTTON
-// ============================================================
-
-document.addEventListener(
-  "click",
-  event => {
-
-    const loginButton =
-      event.target.closest(
-        "#loginButton"
-      );
-
-
-    if (loginButton) {
-
-      event.preventDefault();
-
-      event.stopPropagation();
-
-      loginUser(event);
-
-      return;
-
-    }
-
-
-    const forgotButton =
-      event.target.closest(
-        "#forgotPasswordButton"
-      );
-
-
-    if (forgotButton) {
-
-      event.preventDefault();
-
-      event.stopPropagation();
-
-      forgotPassword(event);
-
-      return;
-
-    }
-
-  }
-);
-
-
-// ============================================================
-// LOGIN ENTER KEY
-// ============================================================
-
-document.addEventListener(
-  "keydown",
-  event => {
-
-    if (
-      event.key !== "Enter"
-    ) {
-
-      return;
-
-    }
-
-
-    const loginScreen =
-      document.getElementById(
-        "loginScreen"
-      );
-
-
-    if (
-      loginScreen &&
-      !loginScreen.classList.contains(
-        "app-hidden"
-      )
-    ) {
-
-      event.preventDefault();
-
-      loginUser(event);
-
-    }
-
-  }
-);
-
-
-// ============================================================
-// NAVIGATION
-// ============================================================
-
-document.addEventListener(
-  "click",
-  event => {
-
-    const button =
-      event.target.closest(
-        "[data-page]"
-      );
-
-
-    if (!button) return;
-
-
-    event.preventDefault();
-
-
-    const page =
-      button.dataset.page;
-
-
-    if (page) {
-
-      show(page);
-
-    }
-
-  }
-);
-
-
-// ============================================================
-// LOGOUT BUTTON
-// ============================================================
-
-document.addEventListener(
-  "click",
-  event => {
-
-    const button =
-      event.target.closest(
-        "#logoutButton"
-      );
-
-
-    if (!button) return;
-
-
-    event.preventDefault();
-
-    logoutUser(event);
-
-  }
-);
-
-
-// ============================================================
-// DOM READY
-// ============================================================
-
-document.addEventListener(
-  "DOMContentLoaded",
-  async () => {
-
-    console.log(
-      "අඹ සිසිල app loaded."
-    );
-
-
-    await checkSession();
-
-  }
-);
-
-
-// ============================================================
-// GLOBAL FUNCTIONS
-// ============================================================
-
-window.loginUser =
-  loginUser;
-
-window.logoutUser =
-  logoutUser;
-
-window.forgotPassword =
-  forgotPassword;
-
-window.show =
-  show;
-
-window.setLang =
-  setLang;
-
-window.posPage =
-  posPage;
-
-window.renderPOS =
-  renderPOS;
-
-window.addToPOSCart =
-  addToPOSCart;
-
-window.changePOSQty =
-  changePOSQty;
-
-window.removePOSItem =
-  removePOSItem;
-
-window.selectPOSPayment =
-  selectPOSPayment;
-
-window.updateCustomerPaid =
-  updateCustomerPaid;
-
-window.clearPOSCart =
-  clearPOSCart;
-
-window.completePOSSale =
-  completePOSSale;
+initializeApp();
