@@ -1042,7 +1042,10 @@ async function loadSales() {
 
   const { data: sales, error } = await query;
 
-  if (error) throw error;
+  if (error) {
+    notify(error.message, "error");
+    return;
+  }
 
   let filteredSales = sales || [];
 
@@ -1058,15 +1061,22 @@ async function loadSales() {
 
   const results = $("salesResults");
 
+  if (!results) return;
+
   results.innerHTML = `
     <div class="card">
       <div class="page-heading">
-        <h3>Sales: ${filteredSales.length}</h3>
+        <h3>
+          Completed Sales:
+          ${filteredSales.filter(s => s.status === "completed").length}
+        </h3>
 
         <strong>
-          ${money(filteredSales
-            .filter(s => s.status === "completed")
-            .reduce((sum, s) => sum + Number(s.total), 0))}
+          ${money(
+            filteredSales
+              .filter(s => s.status === "completed")
+              .reduce((sum, s) => sum + Number(s.total), 0)
+          )}
         </strong>
       </div>
 
@@ -1080,7 +1090,7 @@ async function loadSales() {
               <th>Payment</th>
               <th>Status</th>
               <th>Total</th>
-              <th>View</th>
+              <th>Actions</th>
             </tr>
           </thead>
 
@@ -1088,16 +1098,43 @@ async function loadSales() {
             ${filteredSales.map(s => `
               <tr>
                 <td>#${s.receipt_number}</td>
-                <td>${new Date(s.created_at).toLocaleString()}</td>
-                <td>${escapeHTML(s.employee_id || "-")}</td>
-                <td>${escapeHTML(s.payment_method)}</td>
-                <td>${escapeHTML(s.status)}</td>
-                <td>${money(s.total)}</td>
+
                 <td>
-                  <button class="btn btn-secondary"
+                  ${new Date(s.created_at).toLocaleString()}
+                </td>
+
+                <td>
+                  ${escapeHTML(s.employee_id || "-")}
+                </td>
+
+                <td>
+                  ${escapeHTML(s.payment_method || "-")}
+                </td>
+
+                <td>
+                  ${escapeHTML(s.status || "-")}
+                </td>
+
+                <td>${money(s.total)}</td>
+
+                <td>
+                  <button
+                    class="btn btn-secondary"
                     data-view-sale="${s.id}">
                     View
                   </button>
+
+                  ${
+                    isOwner() && s.status === "completed"
+                    ? `
+                      <button
+                        class="btn btn-danger"
+                        data-cancel-sale="${s.id}">
+                        Cancel
+                      </button>
+                    `
+                    : ""
+                  }
                 </td>
               </tr>
             `).join("") || `
@@ -1110,6 +1147,64 @@ async function loadSales() {
       </div>
     </div>
   `;
+
+  // Handle View and Cancel buttons
+  results.onclick = async (event) => {
+    const viewButton = event.target.closest("[data-view-sale]");
+    const cancelButton = event.target.closest("[data-cancel-sale]");
+
+    if (viewButton) {
+      try {
+        await viewSale(viewButton.dataset.viewSale);
+      } catch (error) {
+        notify(error.message, "error");
+      }
+    }
+
+    if (cancelButton) {
+      await cancelSale(cancelButton.dataset.cancelSale);
+    }
+  };
+}
+
+/* ================= CANCEL SALE ================= */
+
+async function cancelSale(saleId) {
+  if (!isOwner()) {
+    notify("Only Owner can cancel bills.", "error");
+    return;
+  }
+
+  const confirmed = confirm(
+    "මේ Bill එක Cancel කරන්න අවශ්‍යද?\n\nCancel කළ පසු එය Completed Sales වලට එකතු නොවේ."
+  );
+
+  if (!confirmed) return;
+
+  const { data, error } = await db
+    .from("sales")
+    .update({
+      status: "cancelled"
+    })
+    .eq("id", saleId)
+    .eq("status", "completed")
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    console.error("Cancel sale error:", error);
+    notify("Bill එක Cancel කරන්න බැරි වුණා: " + error.message, "error");
+    return;
+  }
+
+  if (!data) {
+    notify("Bill එක වෙනස් වී තිබිය හැකියි. නැවත පරීක්ෂා කරන්න.", "error");
+    return;
+  }
+
+  notify("Bill එක සාර්ථකව Cancel කළා.", "success");
+
+  await loadSales();
 }
 
 /* ================= VIEW SALE ================= */
