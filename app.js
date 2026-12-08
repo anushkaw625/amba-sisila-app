@@ -631,6 +631,35 @@ async function renderPOS() {
             data-payment="card">💳 Card</button>
         </div>
 
+        <!-- CUSTOMER PAYMENT -->
+
+        <div class="form-field" style="margin-top:15px">
+          <label>Customer Paid (Rs.)</label>
+
+          <input
+            id="customerPaidInput"
+            type="number"
+            min="0"
+            step="0.01"
+            value="0"
+            placeholder="Enter amount received"
+          >
+        </div>
+
+        <div class="cart-summary" style="margin-top:10px">
+
+          <div class="cart-summary-row">
+            <span>Customer Paid</span>
+            <strong id="customerPaidDisplay">Rs. 0.00</strong>
+          </div>
+
+          <div class="cart-summary-row">
+            <span id="customerBalanceLabel">Still Due</span>
+            <strong id="customerBalanceDisplay">Rs. 0.00</strong>
+          </div>
+
+        </div>
+
         <button id="completeSaleButton"
           class="complete-sale-btn">
           COMPLETE SALE
@@ -647,11 +676,23 @@ async function renderPOS() {
   `;
 
   cart = [];
+  customerPaid = 0;
   selectedCategory = "all";
   selectedPaymentMethod = "cash";
 
+  // Customer Paid input
+  $("customerPaidInput")?.addEventListener("input", () => {
+    customerPaid = Number($("customerPaidInput").value || 0);
+    updateCart();
+  });
+
+  // Discount input
+  $("billDiscount")?.addEventListener("input", updateCart);
+
   updateCart();
 }
+
+/* ================= PRODUCT CARDS ================= */
 
 function renderProductCards(products) {
   if (!products.length) {
@@ -673,6 +714,8 @@ function renderProductCards(products) {
   `).join("");
 }
 
+/* ================= ADD TO CART ================= */
+
 function addToCart(productId) {
   const product = window.posProducts.find(p => p.id === productId);
   if (!product) return;
@@ -693,6 +736,8 @@ function addToCart(productId) {
 
   updateCart();
 }
+
+/* ================= UPDATE CART ================= */
 
 function updateCart() {
   const container = $("cartItems");
@@ -731,21 +776,70 @@ function updateCart() {
     (sum, item) => sum + item.unit_price * item.quantity, 0
   );
 
-  const discountInput = $("billDiscount");
-  const discount = Math.max(0, Number(discountInput?.value || 0));
+  const discount = Math.max(
+    0,
+    Number($("billDiscount")?.value || 0)
+  );
+
   const total = Math.max(0, subtotal - discount);
 
-  if ($("cartSubtotal")) $("cartSubtotal").textContent = money(subtotal);
-  if ($("cartDiscount")) $("cartDiscount").textContent = money(discount);
-  if ($("cartTotal")) $("cartTotal").textContent = money(total);
+  if ($("cartSubtotal")) {
+    $("cartSubtotal").textContent = money(subtotal);
+  }
+
+  if ($("cartDiscount")) {
+    $("cartDiscount").textContent = money(discount);
+  }
+
+  if ($("cartTotal")) {
+    $("cartTotal").textContent = money(total);
+  }
+
+  const paidInput = $("customerPaidInput");
+
+  if (selectedPaymentMethod === "card") {
+    customerPaid = total;
+
+    if (paidInput) {
+      paidInput.value = total.toFixed(2);
+      paidInput.disabled = true;
+    }
+  } else {
+    if (paidInput) {
+      paidInput.disabled = false;
+    }
+
+    customerPaid = Number(paidInput?.value || 0);
+  }
+
+  const change = Math.max(0, customerPaid - total);
+  const due = Math.max(0, total - customerPaid);
+
+  if ($("customerPaidDisplay")) {
+    $("customerPaidDisplay").textContent = money(customerPaid);
+  }
+
+  if ($("customerBalanceLabel")) {
+    $("customerBalanceLabel").textContent =
+      customerPaid >= total ? "Change to Give" : "Still Due";
+  }
+
+  if ($("customerBalanceDisplay")) {
+    $("customerBalanceDisplay").textContent =
+      money(customerPaid >= total ? change : due);
+  }
 
   const completeButton = $("completeSaleButton");
 
   if (completeButton) {
     completeButton.disabled =
-      cart.length === 0 || discount > subtotal;
+      cart.length === 0 ||
+      discount > subtotal ||
+      (selectedPaymentMethod === "cash" && customerPaid < total);
   }
 }
+
+/* ================= CHANGE CART ================= */
 
 function changeCart(productId, action) {
   const item = cart.find(i => i.product_id === productId);
@@ -761,6 +855,8 @@ function changeCart(productId, action) {
   updateCart();
 }
 
+/* ================= PAYMENT METHOD ================= */
+
 function setPaymentMethod(method) {
   selectedPaymentMethod = method;
 
@@ -770,7 +866,11 @@ function setPaymentMethod(method) {
       button.dataset.payment === method
     );
   });
+
+  updateCart();
 }
+
+/* ================= COMPLETE SALE ================= */
 
 async function completeSale() {
   if (!cart.length) {
@@ -783,6 +883,7 @@ async function completeSale() {
   );
 
   const discount = Number($("billDiscount")?.value || 0);
+  const total = Math.max(0, subtotal - discount);
 
   if (
     !Number.isFinite(discount) ||
@@ -793,7 +894,22 @@ async function completeSale() {
     return;
   }
 
+  const paid = selectedPaymentMethod === "card"
+    ? total
+    : Number($("customerPaidInput")?.value || 0);
+
+  if (!Number.isFinite(paid) || paid < total) {
+    notify(
+      "Customer දුන් මුදල Bill Total එකට ප්‍රමාණවත් නැහැ.",
+      "error"
+    );
+    return;
+  }
+
+  const change = Math.max(0, paid - total);
+
   const button = $("completeSaleButton");
+
   button.disabled = true;
   button.textContent = "Processing...";
 
@@ -807,7 +923,8 @@ async function completeSale() {
       p_items: items,
       p_payment_method: selectedPaymentMethod,
       p_discount: discount,
-      p_notes: null
+      p_notes: null,
+      p_customer_paid: paid
     });
 
     if (error) throw error;
@@ -826,6 +943,8 @@ async function completeSale() {
       subtotal: result.subtotal,
       discount: result.discount,
       total: result.total,
+      customer_paid: paid,
+      change_amount: change,
       payment_method: selectedPaymentMethod,
       employee_name: currentProfile.full_name || currentProfile.username,
       created_at: new Date().toISOString(),
@@ -833,6 +952,7 @@ async function completeSale() {
     };
 
     cart = [];
+    customerPaid = 0;
 
     await showReceipt(lastReceipt);
 
@@ -854,6 +974,9 @@ async function completeSale() {
 
 async function showReceipt(receipt) {
   const area = $("printArea");
+
+  const paid = Number(receipt.customer_paid ?? receipt.total);
+  const change = Number(receipt.change_amount ?? 0);
 
   area.innerHTML = `
     <div style="max-width:320px;margin:auto;font-family:Arial,sans-serif">
@@ -900,6 +1023,18 @@ async function showReceipt(receipt) {
         <span>Total</span>
         <span>${money(receipt.total)}</span>
       </h3>
+
+      <hr>
+
+      <p style="display:flex;justify-content:space-between">
+        <span>Customer Paid</span>
+        <strong>${money(paid)}</strong>
+      </p>
+
+      <p style="display:flex;justify-content:space-between">
+        <span>Change</span>
+        <strong>${money(change)}</strong>
+      </p>
 
       <p>Payment: ${escapeHTML(receipt.payment_method)}</p>
 
