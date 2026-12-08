@@ -1883,6 +1883,86 @@ async function cancelExpense(expenseId) {
 
 /* ================= REPORTS ================= */
 
+// Reports data
+let reportEmployees = [];
+let reportProducts = [];
+let reportCurrentData = null;
+
+
+// Fetch all records using pagination
+async function reportFetchAll(queryBuilder) {
+  const allRows = [];
+  const pageSize = 1000;
+
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await queryBuilder()
+      .range(from, from + pageSize - 1);
+
+    if (error) throw error;
+
+    const rows = data || [];
+    allRows.push(...rows);
+
+    if (rows.length < pageSize) break;
+  }
+
+  return allRows;
+}
+
+
+// Date helper: convert ISO date to local YYYY-MM-DD
+function reportLocalDate(value) {
+  const d = new Date(value);
+
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+
+// Get employee display name
+function reportEmployeeName(id) {
+  const employee = reportEmployees.find(e => e.id === id);
+
+  if (!employee) return "Unknown";
+
+  return employee.full_name || employee.username || "Employee";
+}
+
+
+// Get product display name
+function reportProductName(productId, item = null) {
+  const product = reportProducts.find(p => p.id === productId);
+
+  const isEnglish =
+    typeof currentLanguage !== "undefined" &&
+    currentLanguage === "en";
+
+  if (item) {
+    if (isEnglish && item.product_name_en) {
+      return item.product_name_en;
+    }
+
+    if (!isEnglish && item.product_name_si) {
+      return item.product_name_si;
+    }
+  }
+
+  if (product) {
+    if (isEnglish) {
+      return product.name_en || product.name_si || "Product";
+    }
+
+    return product.name_si || product.name_en || "Product";
+  }
+
+  return "Unknown Product";
+}
+
+
+// Render Reports page
 async function renderReports() {
   if (!isOwner()) return;
 
@@ -1892,6 +1972,7 @@ async function renderReports() {
     </div>
 
     <div class="filters">
+
       <select id="reportFilter">
         <option value="today">Today</option>
         <option value="yesterday">Yesterday</option>
@@ -1901,131 +1982,728 @@ async function renderReports() {
         <option value="custom">Custom Range</option>
       </select>
 
-      <input type="date" id="reportFrom" class="hidden">
-      <input type="date" id="reportTo" class="hidden">
+      <input
+        type="date"
+        id="reportFrom"
+        class="hidden"
+      >
 
-      <button class="btn btn-primary" id="reportSearch">
+      <input
+        type="date"
+        id="reportTo"
+        class="hidden"
+      >
+
+      <select id="reportEmployee">
+        <option value="all">All Employees</option>
+      </select>
+
+      <select id="reportProduct">
+        <option value="all">All Products</option>
+      </select>
+
+      <button
+        class="btn btn-primary"
+        id="reportSearch"
+      >
         Generate Report
       </button>
+
+      <button
+        class="btn btn-secondary"
+        id="reportExcel"
+      >
+        Download Excel
+      </button>
+
     </div>
 
-    <div id="reportResults"></div>
+    <div id="reportResults">
+      Loading reports...
+    </div>
   `;
 
-  await loadReport();
+  try {
+    // Load employee list
+    const employeeResult = await db
+      .from("profiles")
+      .select("id,full_name,username,role,active,approval_status")
+      .eq("role", "employee")
+      .eq("active", true)
+      .eq("approval_status", "approved")
+      .order("full_name");
+
+    if (employeeResult.error) throw employeeResult.error;
+
+    reportEmployees = employeeResult.data || [];
+
+    // Load products (including inactive products for historical reports)
+    const productResult = await db
+      .from("products")
+      .select("id,name_si,name_en,active")
+      .order("name_si");
+
+    if (productResult.error) throw productResult.error;
+
+    reportProducts = productResult.data || [];
+
+    // Employee dropdown
+    $("reportEmployee").innerHTML = `
+      <option value="all">All Employees</option>
+      ${reportEmployees.map(e => `
+        <option value="${escapeHTML(e.id)}">
+          ${escapeHTML(e.full_name || e.username || "Employee")}
+        </option>
+      `).join("")}
+    `;
+
+    // Product dropdown
+    $("reportProduct").innerHTML = `
+      <option value="all">All Products</option>
+      ${reportProducts.map(p => `
+        <option value="${escapeHTML(p.id)}">
+          ${escapeHTML(
+            (typeof currentLanguage !== "undefined" &&
+             currentLanguage === "en")
+              ? (p.name_en || p.name_si || "Product")
+              : (p.name_si || p.name_en || "Product")
+          )}
+        </option>
+      `).join("")}
+    `;
+
+    // Custom date visibility
+    $("reportFilter").addEventListener("change", () => {
+      const custom = $("reportFilter").value === "custom";
+
+      $("reportFrom").classList.toggle("hidden", !custom);
+      $("reportTo").classList.toggle("hidden", !custom);
+    });
+
+    // Generate report
+    $("reportSearch").addEventListener("click", () => {
+      loadReport();
+    });
+
+    // Download Excel
+    $("reportExcel").addEventListener("click", () => {
+      exportReportExcel();
+    });
+
+    await loadReport();
+
+  } catch (error) {
+    console.error("Reports loading error:", error);
+
+    $("reportResults").innerHTML = `
+      <div class="card">
+        Unable to load reports.
+        ${escapeHTML(error.message || "Unknown error")}
+      </div>
+    `;
+
+    notify("Reports loading failed.", "error");
+  }
 }
 
-async function loadReport() {
-  const filter = $("reportFilter").value;
-  let range;
 
+// Load filtered report data
+async function loadReport() {
   try {
-    range = dateRange(
-      filter,
-      $("reportFrom").value,
-      $("reportTo").value
+    const filter = $("reportFilter").value;
+    const selectedEmployee = $("reportEmployee").value;
+    const selectedProduct = $("reportProduct").value;
+
+    let range;
+
+    try {
+      range = dateRange(
+        filter,
+        $("reportFrom").value,
+        $("reportTo").value
+      );
+    } catch (error) {
+      notify(error.message, "error");
+      return;
+    }
+
+    // Sales query
+    const sales = await reportFetchAll(() => {
+      let query = db
+        .from("sales")
+        .select(`
+          id,
+          receipt_number,
+          employee_id,
+          subtotal,
+          discount,
+          total,
+          payment_method,
+          status,
+          created_at
+        `)
+        .eq("status", "completed")
+        .order("created_at", { ascending: false });
+
+      if (range) {
+        query = query
+          .gte("created_at", range.start)
+          .lte("created_at", range.end);
+      }
+
+      return query;
+    });
+
+    // Expense query
+    const expenses = await reportFetchAll(() => {
+      let query = db
+        .from("expenses")
+        .select(`
+          id,
+          category,
+          description,
+          amount,
+          payment_method,
+          created_by,
+          expense_date,
+          status
+        `)
+        .eq("status", "completed")
+        .order("expense_date", { ascending: false });
+
+      if (range) {
+        const startDate = reportLocalDate(range.start);
+        const endDate = reportLocalDate(range.end);
+
+        query = query
+          .gte("expense_date", startDate)
+          .lte("expense_date", endDate);
+      }
+
+      return query;
+    });
+
+    // Sale items query
+    const saleItems = await reportFetchAll(() => {
+      let query = db
+        .from("sale_items")
+        .select(`
+          id,
+          sale_id,
+          product_id,
+          product_name_si,
+          product_name_en,
+          quantity,
+          unit_price,
+          total_price,
+          created_at
+        `);
+
+      if (range) {
+        query = query
+          .gte("created_at", range.start)
+          .lte("created_at", range.end);
+      }
+
+      if (selectedProduct !== "all") {
+        query = query.eq("product_id", selectedProduct);
+      }
+
+      return query;
+    });
+
+    // Employee filter applies to BOTH sales and expenses
+    let filteredSales = sales;
+    let filteredExpenses = expenses;
+
+    if (selectedEmployee !== "all") {
+      filteredSales = filteredSales.filter(
+        s => s.employee_id === selectedEmployee
+      );
+
+      filteredExpenses = filteredExpenses.filter(
+        e => e.created_by === selectedEmployee
+      );
+    }
+
+    // Map sale items to sales
+    const saleIds = new Set(filteredSales.map(s => s.id));
+
+    let filteredItems = saleItems.filter(
+      item => saleIds.has(item.sale_id)
     );
+
+    // Product filter applies ONLY to sales
+    if (selectedProduct !== "all") {
+      const matchingSaleIds = new Set(
+        filteredItems.map(item => item.sale_id)
+      );
+
+      filteredSales = filteredSales.filter(
+        s => matchingSaleIds.has(s.id)
+      );
+    }
+
+    // Calculate sales totals
+    const salesWithAmounts = filteredSales.map(sale => {
+      let saleAmount = Number(sale.total) || 0;
+      let selectedItems = [];
+
+      if (selectedProduct !== "all") {
+        selectedItems = filteredItems.filter(
+          item => item.sale_id === sale.id
+        );
+
+        const matchingGross = selectedItems.reduce(
+          (sum, item) => sum + Number(item.total_price || 0),
+          0
+        );
+
+        const subtotal = Number(sale.subtotal) || 0;
+        const discount = Number(sale.discount) || 0;
+
+        // Allocate discount proportionally to selected product
+        const allocatedDiscount = subtotal > 0
+          ? discount * (matchingGross / subtotal)
+          : 0;
+
+        saleAmount = Math.max(
+          0,
+          matchingGross - allocatedDiscount
+        );
+      }
+
+      return {
+        ...sale,
+        reportAmount: saleAmount,
+        reportItems: selectedItems
+      };
+    });
+
+    // Sales totals
+    const salesTotal = salesWithAmounts.reduce(
+      (sum, s) => sum + s.reportAmount,
+      0
+    );
+
+    // Cancelled expenses are excluded
+    const completedExpenses = filteredExpenses.filter(
+      e => e.status === "completed"
+    );
+
+    const expenseTotal = completedExpenses.reduce(
+      (sum, e) => sum + Number(e.amount || 0),
+      0
+    );
+
+    // Cash and card totals
+    const cash = salesWithAmounts
+      .filter(s => s.payment_method === "cash")
+      .reduce((sum, s) => sum + s.reportAmount, 0);
+
+    const card = salesWithAmounts
+      .filter(s => s.payment_method === "card")
+      .reduce((sum, s) => sum + s.reportAmount, 0);
+
+    // Product sales breakdown
+    const productSummary = {};
+
+    const relevantItems = selectedProduct === "all"
+      ? filteredItems
+      : filteredItems.filter(
+          item => item.product_id === selectedProduct
+        );
+
+    relevantItems.forEach(item => {
+      const id = item.product_id;
+
+      if (!productSummary[id]) {
+        productSummary[id] = {
+          product_id: id,
+          name: reportProductName(id, item),
+          quantity: 0,
+          gross: 0,
+          discount: 0,
+          total: 0
+        };
+      }
+
+      const sale = filteredSales.find(
+        s => s.id === item.sale_id
+      );
+
+      const itemGross = Number(item.total_price || 0);
+      const subtotal = Number(sale?.subtotal || 0);
+      const discount = Number(sale?.discount || 0);
+
+      const itemDiscount = subtotal > 0
+        ? discount * (itemGross / subtotal)
+        : 0;
+
+      productSummary[id].quantity += Number(item.quantity || 0);
+      productSummary[id].gross += itemGross;
+      productSummary[id].discount += itemDiscount;
+      productSummary[id].total += Math.max(
+        0,
+        itemGross - itemDiscount
+      );
+    });
+
+    const productRows = Object.values(productSummary);
+
+    // Save current filtered report for Excel export
+    reportCurrentData = {
+      sales: salesWithAmounts,
+      expenses: completedExpenses,
+      items: relevantItems,
+      products: productRows,
+      salesTotal,
+      expenseTotal,
+      cash,
+      card,
+      profit: salesTotal - expenseTotal,
+      selectedEmployee,
+      selectedProduct,
+      filter
+    };
+
+    // Render report
+    const result = $("reportResults");
+
+    result.innerHTML = `
+      <div class="stats-grid">
+
+        <div class="stat-card">
+          <div class="stat-label">Total Sales</div>
+          <div class="stat-value">${money(salesTotal)}</div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-label">Total Expenses</div>
+          <div class="stat-value">${money(expenseTotal)}</div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-label">Sales - Expenses</div>
+          <div class="stat-value">
+            ${money(salesTotal - expenseTotal)}
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-label">Completed Orders</div>
+          <div class="stat-value">${salesWithAmounts.length}</div>
+        </div>
+
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Payment Breakdown</h3>
+
+        <p>
+          Cash Sales:
+          <strong>${money(cash)}</strong>
+        </p>
+
+        <br>
+
+        <p>
+          Card Sales:
+          <strong>${money(card)}</strong>
+        </p>
+
+        <br>
+
+        <p>
+          Expenses:
+          <strong>${money(expenseTotal)}</strong>
+        </p>
+
+        <br>
+
+        <p>
+          Sales less Expenses:
+          <strong>${money(salesTotal - expenseTotal)}</strong>
+        </p>
+
+        <br>
+
+        <small>
+          Note: This is a basic operating surplus calculation,
+          not final accounting profit.
+        </small>
+      </div>
+
+
+      <div class="card">
+        <h3 class="card-title">Sales Details</h3>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Receipt</th>
+                <th>Date</th>
+                <th>Employee</th>
+                <th>Payment</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              ${
+                salesWithAmounts.length
+                  ? salesWithAmounts.map(s => `
+                    <tr>
+                      <td>#${escapeHTML(s.receipt_number || "-")}</td>
+                      <td>${new Date(s.created_at).toLocaleString()}</td>
+                      <td>${escapeHTML(reportEmployeeName(s.employee_id))}</td>
+                      <td>${escapeHTML(s.payment_method || "-")}</td>
+                      <td>${money(s.reportAmount)}</td>
+                    </tr>
+                  `).join("")
+                  : `
+                    <tr>
+                      <td colspan="5">No sales found.</td>
+                    </tr>
+                  `
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+
+      <div class="card">
+        <h3 class="card-title">Product Sales</h3>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Quantity</th>
+                <th>Sales</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              ${
+                productRows.length
+                  ? productRows.map(p => `
+                    <tr>
+                      <td>${escapeHTML(p.name)}</td>
+                      <td>${p.quantity}</td>
+                      <td>${money(p.total)}</td>
+                    </tr>
+                  `).join("")
+                  : `
+                    <tr>
+                      <td colspan="3">No product sales found.</td>
+                    </tr>
+                  `
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+
+      <div class="card">
+        <h3 class="card-title">Expense Details</h3>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Employee</th>
+                <th>Category</th>
+                <th>Description</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              ${
+                completedExpenses.length
+                  ? completedExpenses.map(e => `
+                    <tr>
+                      <td>${escapeHTML(e.expense_date || "-")}</td>
+                      <td>${escapeHTML(reportEmployeeName(e.created_by))}</td>
+                      <td>${escapeHTML(e.category || "-")}</td>
+                      <td>${escapeHTML(e.description || "-")}</td>
+                      <td>${money(e.amount)}</td>
+                    </tr>
+                  `).join("")
+                  : `
+                    <tr>
+                      <td colspan="5">No expenses found.</td>
+                    </tr>
+                  `
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
   } catch (error) {
-    notify(error.message, "error");
+    console.error("Report error:", error);
+
+    notify(
+      error.message || "Report generation failed.",
+      "error"
+    );
+  }
+}
+
+
+// Export currently filtered report to Excel
+function exportReportExcel() {
+  if (!reportCurrentData) {
+    notify("Please generate a report first.", "error");
     return;
   }
 
-  let salesQuery = db
-    .from("sales")
-    .select("id,total,status,payment_method,created_at")
-    .limit(2000);
-
-  let expenseQuery = db
-    .from("expenses")
-    .select("amount,expense_date")
-    .limit(2000);
-
-  if (range) {
-    salesQuery = salesQuery
-      .gte("created_at", range.start)
-      .lte("created_at", range.end);
-
-    expenseQuery = expenseQuery
-      .gte("expense_date", range.start.slice(0, 10))
-      .lte("expense_date", range.end.slice(0, 10));
+  if (typeof XLSX === "undefined") {
+    notify(
+      "Excel library is not loaded. Please add the XLSX script to index.html.",
+      "error"
+    );
+    return;
   }
 
-  const [salesResult, expenseResult] = await Promise.all([
-    salesQuery,
-    expenseQuery
-  ]);
+  try {
+    const data = reportCurrentData;
 
-  if (salesResult.error) throw salesResult.error;
-  if (expenseResult.error) throw expenseResult.error;
+    const employeeLabel = data.selectedEmployee === "all"
+      ? "All Employees"
+      : reportEmployeeName(data.selectedEmployee);
 
-  const sales = (salesResult.data || []).filter(
-    s => s.status === "completed"
-  );
+    const productLabel = data.selectedProduct === "all"
+      ? "All Products"
+      : reportProductName(data.selectedProduct);
 
-  const expenses = expenseResult.data || [];
+    // Summary sheet
+    const summaryRows = [
+      ["Business Reports"],
+      ["Date Filter", data.filter],
+      ["Employee", employeeLabel],
+      ["Product", productLabel],
+      [],
+      ["Description", "Amount"],
+      ["Total Sales", data.salesTotal],
+      ["Total Expenses", data.expenseTotal],
+      ["Sales - Expenses", data.profit],
+      ["Cash Sales", data.cash],
+      ["Card Sales", data.card],
+      ["Completed Orders", data.sales.length]
+    ];
 
-  const salesTotal = sales.reduce(
-    (sum, s) => sum + Number(s.total), 0
-  );
+    // Sales sheet
+    const salesRows = [
+      [
+        "Receipt Number",
+        "Date",
+        "Employee",
+        "Payment Method",
+        "Sales Total"
+      ]
+    ];
 
-  const expenseTotal = expenses.reduce(
-    (sum, e) => sum + Number(e.amount), 0
-  );
+    data.sales.forEach(s => {
+      salesRows.push([
+        s.receipt_number || "",
+        new Date(s.created_at).toLocaleString(),
+        reportEmployeeName(s.employee_id),
+        s.payment_method || "",
+        s.reportAmount
+      ]);
+    });
 
-  const cash = sales
-    .filter(s => s.payment_method === "cash")
-    .reduce((sum, s) => sum + Number(s.total), 0);
+    // Product Sales sheet
+    const productRows = [
+      [
+        "Product",
+        "Quantity",
+        "Gross Sales",
+        "Allocated Discount",
+        "Net Sales"
+      ]
+    ];
 
-  const card = sales
-    .filter(s => s.payment_method === "card")
-    .reduce((sum, s) => sum + Number(s.total), 0);
+    data.products.forEach(p => {
+      productRows.push([
+        p.name,
+        p.quantity,
+        p.gross,
+        p.discount,
+        p.total
+      ]);
+    });
 
-  const result = $("reportResults");
+    // Expenses sheet
+    const expenseRows = [
+      [
+        "Date",
+        "Employee",
+        "Category",
+        "Description",
+        "Payment Method",
+        "Amount"
+      ]
+    ];
 
-  result.innerHTML = `
-    <div class="stats-grid">
+    data.expenses.forEach(e => {
+      expenseRows.push([
+        e.expense_date || "",
+        reportEmployeeName(e.created_by),
+        e.category || "",
+        e.description || "",
+        e.payment_method || "",
+        Number(e.amount || 0)
+      ]);
+    });
 
-      <div class="stat-card">
-        <div class="stat-label">Total Sales</div>
-        <div class="stat-value">${money(salesTotal)}</div>
-      </div>
+    // Create workbook
+    const workbook = XLSX.utils.book_new();
 
-      <div class="stat-card">
-        <div class="stat-label">Total Expenses</div>
-        <div class="stat-value">${money(expenseTotal)}</div>
-      </div>
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet(summaryRows),
+      "Summary"
+    );
 
-      <div class="stat-card">
-        <div class="stat-label">Sales - Expenses</div>
-        <div class="stat-value">${money(salesTotal - expenseTotal)}</div>
-      </div>
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet(salesRows),
+      "Sales"
+    );
 
-      <div class="stat-card">
-        <div class="stat-label">Completed Orders</div>
-        <div class="stat-value">${sales.length}</div>
-      </div>
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet(productRows),
+      "Product Sales"
+    );
 
-    </div>
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet(expenseRows),
+      "Expenses"
+    );
 
-    <div class="card">
-      <h3 class="card-title">Payment Breakdown</h3>
-      <p>Cash Sales: <strong>${money(cash)}</strong></p>
-      <br>
-      <p>Card Sales: <strong>${money(card)}</strong></p>
-      <br>
-      <p>Expenses: <strong>${money(expenseTotal)}</strong></p>
-      <br>
-      <p>
-        Sales less Expenses:
-        <strong>${money(salesTotal - expenseTotal)}</strong>
-      </p>
-      <br>
-      <small>
-        Note: This is a basic operating surplus calculation,
-        not final accounting profit.
-      </small>
-    </div>
-  `;
+    const fileName =
+      `Amba_Sisila_Report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+    XLSX.writeFile(workbook, fileName);
+
+    notify("Excel report downloaded successfully.", "success");
+
+  } catch (error) {
+    console.error("Excel export error:", error);
+    notify("Excel export failed.", "error");
+  }
 }
 
 /* ================= EMPLOYEE MANAGEMENT ================= */
